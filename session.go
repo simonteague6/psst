@@ -49,6 +49,10 @@ type Session struct {
 	clock         func() time.Time
 	decisionsPath string
 	decisions     map[string]Decision
+	batchCount    int
+	seen          map[string]bool
+	batchProfile  Profile
+	batchTime     time.Time
 }
 
 func NewSession(source Source) *Session { return &Session{source: source, clock: time.Now} }
@@ -81,6 +85,8 @@ func NewCachedSession(source Source, cachePath string, now func() time.Time) *Se
 
 func (s *Session) Load(ctx context.Context) error {
 	s.loaded = false
+	s.batchCount = 0
+	s.seen = nil
 	s.opportunities = nil
 	s.warning = ""
 	path, profiles, created, err := loadProfiles()
@@ -193,20 +199,49 @@ func (s *Session) Shortlist(count int) (Shortlist, error) {
 	if !s.loaded {
 		return Shortlist{}, errors.New("no source dataset available; refresh and retry")
 	}
-	matches := make([]Opportunity, 0)
-	for _, o := range s.opportunities {
-		if _, excluded := s.decisions[o.ID]; !excluded && matchesProfile(s.selected, o, s.clock()) {
-			matches = append(matches, o)
-		}
+	s.batchCount = count
+	s.batchProfile = s.selected
+	s.batchTime = s.clock()
+	s.seen = make(map[string]bool)
+	result := s.nextBatch()
+	if len(result.Opportunities) == 0 {
+		result.Message = "No matching opportunities for selected profile " + s.batchProfile.Name + "."
 	}
-	n := min(count, len(matches))
-	result := Shortlist{Opportunities: append([]Opportunity(nil), matches[:n]...), Warning: s.warning}
-	if n == 0 {
-		result.Message = "No matching opportunities for selected profile " + s.selected.Name + "."
-	} else if n < count {
-		result.Message = fmt.Sprintf("Showing %d of %d requested opportunities; no profile rules were relaxed.", n, count)
+	return result, nil
+}
+
+// ShowMore selects another batch from this run's snapshot, retaining the original count.
+func (s *Session) ShowMore() (Shortlist, error) {
+	if !s.loaded || s.batchCount == 0 {
+		return Shortlist{}, errors.New("select a profile and positive requested count before show more")
+	}
+	result := s.nextBatch()
+	if len(result.Opportunities) == 0 {
+		result.Message = "No more matching opportunities for selected profile " + s.batchProfile.Name + "."
+	}
+	return result, nil
+}
+
+func (s *Session) nextBatch() Shortlist {
+	result := Shortlist{Warning: s.warning}
+	for _, o := range s.opportunities {
+		if len(result.Opportunities) == s.batchCount {
+			break
+		}
+		if s.seen[o.ID] || !matchesProfile(s.batchProfile, o, s.batchTime) {
+			continue
+		}
+		if _, excluded := s.decisions[o.ID]; excluded {
+			continue
+		}
+		result.Opportunities = append(result.Opportunities, o)
+		s.seen[o.ID] = true
+	}
+	n := len(result.Opportunities)
+	if n < s.batchCount {
+		result.Message = fmt.Sprintf("Showing %d of %d requested opportunities; no profile rules were relaxed.", n, s.batchCount)
 	} else {
 		result.Message = fmt.Sprintf("Showing %d opportunities.", n)
 	}
-	return result, nil
+	return result
 }

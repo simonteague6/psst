@@ -161,6 +161,34 @@ func TestTerminalDecisionsHistoryAndUndoAfterRestart(t *testing.T) {
 	}
 }
 
+func TestTerminalShowMoreAppendsWithoutReplacingCurrentBatch(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	feed := `[{"id":"one","company_name":"First","title":"Intern","category":"Software","active":true,"is_visible":true,"terms":["Summer 2027"],"locations":["Remote in USA"],"date_posted":1800000003,"url":"https://example.org/one"},{"id":"two","company_name":"Second","title":"Intern","category":"Software","active":true,"is_visible":true,"terms":["Summer 2027"],"locations":["Remote in USA"],"date_posted":1800000002,"url":"https://example.org/two"},{"id":"three","company_name":"Third","title":"Intern","category":"Software","active":true,"is_visible":true,"terms":["Summer 2027"],"locations":["Remote in USA"],"date_posted":1800000001,"url":"https://example.org/three"}]`
+	m := tea.Model(tui.NewModel(psst.NewSession(source(func(context.Context) ([]byte, error) { return []byte(feed), nil })), func(string) error { return nil }))
+	m, _ = advance(m, m.Init()())
+	m, _ = advance(m, key("j"))
+	m, _ = advance(m, key("j"))
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = advance(m, key("1"))
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = advance(m, key("a"))
+	if strings.Contains(m.View(), "Second") {
+		t.Fatal(m.View())
+	}
+	m, _ = advance(m, key("m"))
+	if !strings.Contains(m.View(), "First") || !strings.Contains(m.View(), "Second") || !strings.Contains(m.View(), "[applied]") {
+		t.Fatal(m.View())
+	}
+	m, _ = advance(m, key("m"))
+	if !strings.Contains(m.View(), "Third") || strings.Count(m.View(), "First —") != 1 {
+		t.Fatal(m.View())
+	}
+	m, _ = advance(m, key("m"))
+	if !strings.Contains(m.View(), "No more matching opportunities") || strings.Count(m.View(), "Third —") != 1 {
+		t.Fatal(m.View())
+	}
+}
+
 func TestTerminalFailedDecisionSaveDoesNotClaimApplied(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	blocked := filepath.Join(t.TempDir(), "occupied")

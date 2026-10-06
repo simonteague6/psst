@@ -132,6 +132,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else if m.stage == "shortlist" {
 			switch v.String() {
+			case "m":
+				batch, err := m.session.ShowMore()
+				if err != nil {
+					m.notice = err.Error()
+				} else {
+					m.shortlist.Opportunities = append(m.shortlist.Opportunities, batch.Opportunities...)
+					m.shortlist.Message = batch.Message
+					m.notice = ""
+				}
 			case "h":
 				m.stage = "history"
 				m.historyIndex = 0
@@ -233,7 +242,7 @@ func (m Model) View() string {
 			}
 			fmt.Fprintf(&b, "\n    Locations: %s | Season: %s | Added to source: %s\n    Apply: %s\n", strings.Join(opp.Locations, ", "), strings.Join(opp.Seasons, ", "), opp.SourceAddedDate, opp.ApplicationURL)
 		}
-		b.WriteString("j/k or arrows navigate; o open link; a applied; d dismiss; u undo; h history; ? help; q quit.\n")
+		b.WriteString("j/k or arrows navigate; o open link; a applied; d dismiss; u undo; m show more; h history; ? help; q quit.\n")
 		if m.help {
 			b.WriteString("Help: Opening a link does not apply for you. Check eligibility at the application page. Remote geography is the source label, not a US eligibility claim.\n")
 		}

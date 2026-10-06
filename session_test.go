@@ -3,6 +3,7 @@ package psst_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -237,6 +238,121 @@ func TestDiscoverySessionReportsSourceFailures(t *testing.T) {
 				t.Fatal("shortlist without dataset")
 			}
 		})
+	}
+}
+
+func TestDiscoverySessionShowMoreUsesOriginalCountAndStableSnapshot(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	feed := batchFeed(12)
+	fetches := 0
+	s := psst.NewSession(sourceFunc(func(context.Context) ([]byte, error) { fetches++; return feed, nil }))
+	if err := s.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SelectProfile("Remote"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.Shortlist(5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBatchIDs(t, first, "id-01", "id-02", "id-03", "id-04", "id-05")
+	if err := s.Decide("id-01", psst.Applied); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Decide("id-02", psst.Dismissed); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Undo("id-02"); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.ShowMore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBatchIDs(t, second, "id-06", "id-07", "id-08", "id-09", "id-10")
+	if fetches != 1 {
+		t.Fatalf("show more fetched source %d times", fetches)
+	}
+	third, err := s.ShowMore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBatchIDs(t, third, "id-11", "id-12")
+	if !strings.Contains(third.Message, "2 of 5") {
+		t.Fatal(third.Message)
+	}
+	empty, err := s.ShowMore()
+	if err != nil || len(empty.Opportunities) != 0 || !strings.Contains(empty.Message, "No more matching opportunities") {
+		t.Fatalf("exhaustion: %+v %v", empty, err)
+	}
+	fresh := psst.NewSession(sourceFunc(func(context.Context) ([]byte, error) { return feed, nil }))
+	if err := fresh.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fresh.SelectProfile("Remote")
+	again, err := fresh.Shortlist(5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBatchIDs(t, again, "id-02", "id-03", "id-04", "id-05", "id-06")
+}
+
+func TestDiscoverySessionShowMoreThreeAtATimeRespectsCurrentExclusions(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	s := psst.NewSession(sourceFunc(func(context.Context) ([]byte, error) { return batchFeed(8), nil }))
+	if _, err := s.ShowMore(); err == nil {
+		t.Fatal("show more before count")
+	}
+	if err := s.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.SelectProfile("Remote")
+	first, err := s.Shortlist(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBatchIDs(t, first, "id-01", "id-02", "id-03")
+	if err := s.Decide("id-04", psst.Dismissed); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.ShowMore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBatchIDs(t, second, "id-05", "id-06", "id-07")
+	third, err := s.ShowMore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBatchIDs(t, third, "id-08")
+	if !strings.Contains(third.Message, "1 of 3") {
+		t.Fatal(third.Message)
+	}
+}
+
+func batchFeed(n int) []byte {
+	var rows []string
+	for i := 1; i <= n; i++ {
+		// First two have equal source-added dates; source ID breaks the tie.
+		date := 1800000100 - int64(i)
+		if i <= 2 {
+			date = 1800000100
+		}
+		rows = append(rows, fmt.Sprintf(`{"id":"id-%02d","company_name":"Synthetic %d","title":"Intern","category":"Software","active":true,"is_visible":true,"terms":["Summer 2027"],"locations":["Remote in USA"],"date_posted":%d,"url":"https://example.org/%d"}`, i, i, date, i))
+	}
+	return []byte("[" + strings.Join(rows, ",") + "]")
+}
+
+func assertBatchIDs(t *testing.T, batch psst.Shortlist, want ...string) {
+	t.Helper()
+	if len(batch.Opportunities) != len(want) {
+		t.Fatalf("wanted %v, got %+v", want, batch)
+	}
+	for i, id := range want {
+		if batch.Opportunities[i].ID != id {
+			t.Fatalf("wanted %v, got %+v", want, batch)
+		}
 	}
 }
 
