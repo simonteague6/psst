@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -26,16 +25,24 @@ type Model struct {
 	profileIndex int
 	historyIndex int
 	statuses     map[string]psst.Status
+	width        int
+	height       int
+	scroll       int
 }
 
 func NewModel(s *psst.Session, open func(string) error) Model {
-	return Model{session: s, open: open, stage: "loading", statuses: make(map[string]psst.Status)}
+	return Model{session: s, open: open, stage: "loading", width: 100, height: 60, statuses: make(map[string]psst.Status)}
 }
 func (m Model) Init() tea.Cmd {
 	return func() tea.Msg { return loadResult{err: m.session.Load(context.Background())} }
 }
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	previousStage, previousSelected, previousProfile, previousHistory := m.stage, m.selected, m.profileIndex, m.historyIndex
 	switch v := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = max(1, v.Width), max(1, v.Height)
+		m.followSelection()
+		return m, nil
 	case loadResult:
 		if v.err != nil {
 			m.stage = "error"
@@ -53,6 +60,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch v.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		}
+		switch v.String() {
+		case "?":
+			m.help = !m.help
+			m.scroll = 0
+			if !m.help {
+				m.followSelection()
+			}
+			return m, nil
+		case "pgdown", "ctrl+d":
+			m.scroll += max(1, m.height-3)
+			m.clampScroll()
+			return m, nil
+		case "pgup", "ctrl+u":
+			m.scroll -= max(1, m.height-3)
+			m.clampScroll()
+			return m, nil
+		}
+		if m.help {
+			if v.String() == "esc" {
+				m.help = false
+				m.followSelection()
+			}
+			return m, nil
 		}
 		if m.stage == "profile" {
 			switch v.String() {
@@ -176,8 +207,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.selected > 0 {
 					m.selected--
 				}
-			case "?":
-				m.help = !m.help
 			case "o":
 				if len(m.shortlist.Opportunities) > 0 {
 					link := m.shortlist.Opportunities[m.selected].ApplicationURL
@@ -186,69 +215,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
+	if m.stage != previousStage {
+		m.scroll = 0
+		m.followSelection()
+	} else if m.selected != previousSelected || m.profileIndex != previousProfile || m.historyIndex != previousHistory {
+		m.followSelection()
+	}
+	m.clampScroll()
 	return m, nil
-}
-func (m Model) View() string {
-	var b strings.Builder
-	b.WriteString("Psst — Fresh internship leads. Pick a few. Go apply.\n")
-	switch m.stage {
-	case "loading":
-		b.WriteString("Loading source dataset…\n")
-	case "error":
-		b.WriteString("Refresh error: " + m.notice + "\n")
-	case "profile":
-		if m.session.CreatedConfig() {
-			fmt.Fprintf(&b, "Example configuration created: %s\n", m.session.ConfigPath())
-		} else {
-			fmt.Fprintf(&b, "Edit profiles in %s\n", m.session.ConfigPath())
-		}
-		b.WriteString("Select one profile (j/k or arrows, Enter confirm; q quit):\n")
-		for i, name := range m.session.Profiles() {
-			marker := " "
-			if i == m.profileIndex {
-				marker = ">"
-			}
-			fmt.Fprintf(&b, "%s %s\n", marker, name)
-		}
-	case "count":
-		fmt.Fprintf(&b, "Profile: %s. Requested count: %s\nEnter count, Enter confirm; q quit.\n", m.session.Profiles()[m.profileIndex], m.input)
-	case "history":
-		b.WriteString("Excluded opportunities (all profiles):\n")
-		history := m.session.History()
-		if len(history) == 0 {
-			b.WriteString("No applied or dismissed opportunities.\n")
-		}
-		for i, d := range history {
-			marker := " "
-			if i == m.historyIndex {
-				marker = ">"
-			}
-			fmt.Fprintf(&b, "%s %s — %s [%s] (source ID: %s)\n", marker, d.Company, d.Role, d.Status, d.ID)
-		}
-		b.WriteString("j/k or arrows navigate; u undo selected decision; Esc or h return; q quit.\n")
-	case "shortlist":
-		b.WriteString(m.shortlist.Message + "\n")
-		if m.shortlist.Warning != "" {
-			b.WriteString(m.shortlist.Warning + "\n")
-		}
-		for i, opp := range m.shortlist.Opportunities {
-			marker := " "
-			if i == m.selected {
-				marker = ">"
-			}
-			fmt.Fprintf(&b, "%s %d. %s — %s", marker, i+1, opp.Company, opp.Role)
-			if status := m.statuses[opp.ID]; status != "" {
-				fmt.Fprintf(&b, " [%s]", status)
-			}
-			fmt.Fprintf(&b, "\n    Locations: %s | Season: %s | Added to source: %s\n    Apply: %s\n", strings.Join(opp.Locations, ", "), strings.Join(opp.Seasons, ", "), opp.SourceAddedDate, opp.ApplicationURL)
-		}
-		b.WriteString("j/k or arrows navigate; o open link; a applied; d dismiss; u undo; m show more; h history; ? help; q quit.\n")
-		if m.help {
-			b.WriteString("Help: Opening a link does not apply for you. Check eligibility at the application page. Remote geography is the source label, not a US eligibility claim.\n")
-		}
-	}
-	if m.notice != "" && m.stage != "error" {
-		b.WriteString(m.notice + "\n")
-	}
-	return b.String()
 }
