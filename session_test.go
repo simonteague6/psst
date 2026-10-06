@@ -3,8 +3,11 @@ package psst_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/simonteague6/psst"
 )
@@ -99,6 +102,118 @@ func TestDiscoverySessionDoesNotReuseDataAfterFailedRefresh(t *testing.T) {
 	}
 	if _, err := s.Shortlist(1); err == nil {
 		t.Fatal("silently reused old dataset")
+	}
+}
+
+func cachedRemoteShortlist(t *testing.T, s *psst.Session, count int) (psst.Shortlist, error) {
+	t.Helper()
+	if err := s.SelectProfile("Remote"); err != nil {
+		t.Fatal(err)
+	}
+	return s.Shortlist(count)
+}
+
+func TestDiscoverySessionFallsBackAcrossLaunchesWithDownloadTime(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "psst", "listings.json")
+	first := time.Date(2027, 1, 16, 10, 30, 0, 0, time.UTC)
+	s := psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return []byte(listings), nil }), path, func() time.Time { return first })
+	if err := s.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := cachedRemoteShortlist(t, s, 1)
+	if err != nil || strings.Contains(fresh.Warning, "Cached") {
+		t.Fatalf("fresh: %+v %v", fresh, err)
+	}
+	s = psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return nil, errors.New("offline") }), path, func() time.Time { return first.Add(48 * time.Hour) })
+	if err := s.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cachedRemoteShortlist(t, s, 1)
+	if err != nil || len(got.Opportunities) != 1 || got.Opportunities[0].ID != "a" || got.Opportunities[0].SourceAddedDate != "2027-01-15" || !strings.Contains(got.Warning, "Cached") || !strings.Contains(got.Warning, "2027-01-16 10:30") || !strings.Contains(got.Warning, "offline") {
+		t.Fatalf("fallback: %+v %v", got, err)
+	}
+}
+
+func TestDiscoverySessionSuccessfulRefreshReplacesCacheWithoutChangingCurrentSnapshot(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "psst", "listings.json")
+	first := time.Date(2027, 1, 16, 10, 30, 0, 0, time.UTC)
+	old := psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return []byte(listings), nil }), path, func() time.Time { return first })
+	if err := old.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	newData := strings.Replace(listings, `"id":"b"`, `"id":"new"`, 1)
+	newData = strings.Replace(newData, `"date_posted":1800000000`, `"date_posted":1800000001`, 1)
+	updated := psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return []byte(newData), nil }), path, func() time.Time { return first.Add(time.Hour) })
+	if err := updated.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := cachedRemoteShortlist(t, old, 1)
+	if before.Opportunities[0].ID != "a" {
+		t.Fatalf("old snapshot changed: %+v", before)
+	}
+	fallback := psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return nil, errors.New("offline") }), path, nil)
+	if err := fallback.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cachedRemoteShortlist(t, fallback, 1)
+	if err != nil || got.Opportunities[0].ID != "new" || !strings.Contains(got.Warning, "2027-01-16 11:30") {
+		t.Fatalf("replacement: %+v %v", got, err)
+	}
+}
+
+func TestDiscoverySessionInvalidRefreshPreservesValidCache(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "psst", "listings.json")
+	clock := func() time.Time { return time.Date(2027, 1, 16, 10, 30, 0, 0, time.UTC) }
+	good := psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return []byte(listings), nil }), path, clock)
+	if err := good.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"{", "[]", `[{"id":"broken","active":true,"is_visible":true,"category":"Software","terms":["Summer 2027"],"locations":["Remote"],"date_posted":0}]`, `[{"id":"x","company_name":"X","title":"Intern","locations":["Remote"],"date_posted":1800000000,"url":"https://example.org/x"}]`} {
+		s := psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return []byte(bad), nil }), path, clock)
+		if err := s.Load(context.Background()); err != nil {
+			t.Fatalf("refresh %q: %v", bad, err)
+		}
+		result, err := cachedRemoteShortlist(t, s, 1)
+		if err != nil || len(result.Opportunities) != 1 || result.Opportunities[0].ID != "a" || !strings.Contains(result.Warning, "Cached") {
+			t.Fatalf("refresh %q: %+v %v", bad, result, err)
+		}
+	}
+	s := psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return nil, errors.New("offline") }), path, clock)
+	if err := s.Load(context.Background()); err != nil {
+		t.Fatal("cache replaced by invalid data:", err)
+	}
+}
+
+func TestDiscoverySessionCacheFailuresAreVisible(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	root := t.TempDir()
+	path := filepath.Join(root, "cache.json")
+	if err := os.WriteFile(path, []byte("corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	clock := func() time.Time { return time.Date(2027, 1, 16, 10, 30, 0, 0, time.UTC) }
+	s := psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return nil, errors.New("offline") }), path, clock)
+	if err := s.Load(context.Background()); err == nil || !strings.Contains(err.Error(), "no usable cache") {
+		t.Fatalf("corrupt cache: %v", err)
+	}
+	if _, err := s.Shortlist(1); err == nil {
+		t.Fatal("shortlist from corrupt cache")
+	}
+	// An occupied parent path forces a save failure without relying on permissions (root can write anywhere).
+	blocked := filepath.Join(root, "occupied")
+	if err := os.WriteFile(blocked, []byte("file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s = psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return []byte(listings), nil }), filepath.Join(blocked, "cache.json"), clock)
+	if err := s.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cachedRemoteShortlist(t, s, 1)
+	if err != nil || len(got.Opportunities) != 1 || !strings.Contains(got.Warning, "Cache save failed") {
+		t.Fatalf("save failure: %+v %v", got, err)
 	}
 }
 

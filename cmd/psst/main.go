@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -23,8 +24,18 @@ func openBrowser(url string) error {
 	return exec.Command(name, args...).Start()
 }
 func main() {
+	root := os.Getenv("XDG_CACHE_HOME")
+	if root == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Psst: cannot find user storage:", err)
+			os.Exit(1)
+		}
+		root = filepath.Join(home, ".cache")
+	}
 	client := &http.Client{Timeout: 30 * time.Second}
-	model := tui.NewModel(psst.NewSession(source.HTTP{Client: client}), openBrowser)
+	cachePath := filepath.Join(root, "psst", "listings.json")
+	model := tui.NewModel(psst.NewCachedSession(source.HTTP{Client: client}, cachePath, time.Now), openBrowser)
 	if _, err := tea.NewProgram(model).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "Psst:", err)
 		os.Exit(1)

@@ -3,8 +3,10 @@ package tui_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/simonteague6/psst"
@@ -77,6 +79,26 @@ func TestLaunchFailureIsActionable(t *testing.T) {
 		t.Fatal(m.View())
 	}
 }
+func TestTerminalShowsCachedDatasetWarning(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "psst", "listings.json")
+	clock := func() time.Time { return time.Date(2027, 1, 16, 10, 30, 0, 0, time.UTC) }
+	cached := psst.NewCachedSession(source(func(context.Context) ([]byte, error) { return []byte(data), nil }), path, clock)
+	if err := cached.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	m := tea.Model(tui.NewModel(psst.NewCachedSession(source(func(context.Context) ([]byte, error) { return nil, errors.New("offline") }), path, clock), func(string) error { return nil }))
+	m, _ = advance(m, m.Init()())
+	m, _ = advance(m, key("j"))
+	m, _ = advance(m, key("j"))
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = advance(m, key("1"))
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.View(), "Cached dataset") || !strings.Contains(m.View(), "2027-01-16 10:30") || !strings.Contains(m.View(), "First") {
+		t.Fatal(m.View())
+	}
+}
+
 func TestBrowserFailureKeepsShortlist(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := tea.Model(tui.NewModel(psst.NewSession(source(func(context.Context) ([]byte, error) { return []byte(data), nil })), func(string) error { return errors.New("browser unavailable") }))
