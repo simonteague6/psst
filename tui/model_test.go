@@ -1,0 +1,86 @@
+package tui_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/simonteague6/psst"
+	"github.com/simonteague6/psst/tui"
+)
+
+type source func(context.Context) ([]byte, error)
+
+func (f source) Fetch(ctx context.Context) ([]byte, error) { return f(ctx) }
+
+const data = `[{"id":"one","company_name":"First","title":"Intern","category":"Software","active":true,"is_visible":true,"terms":["Summer 2027"],"locations":["Remote in USA"],"date_posted":1800000000,"url":"https://example.org/one"},{"id":"two","company_name":"Second","title":"Engineer","category":"Software","active":true,"is_visible":true,"terms":["Summer 2027"],"locations":["Remote in Canada"],"date_posted":1700000000,"url":"https://example.org/two"}]`
+
+func key(s string) tea.KeyMsg                               { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+func advance(m tea.Model, msg tea.Msg) (tea.Model, tea.Cmd) { return m.Update(msg) }
+func TestTerminalDiscoveryRun(t *testing.T) {
+	opened := []string{}
+	m := tea.Model(tui.NewModel(psst.NewSession(source(func(context.Context) ([]byte, error) { return []byte(data), nil })), func(u string) error { opened = append(opened, u); return nil }))
+	if !strings.Contains(m.View(), "Loading") {
+		t.Fatal(m.View())
+	}
+	init := m.Init()
+	if init == nil {
+		t.Fatal("no launch refresh")
+	}
+	m, _ = advance(m, init())
+	if !strings.Contains(m.View(), "count") {
+		t.Fatal(m.View())
+	}
+	m, _ = advance(m, key("0"))
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.View(), "positive") {
+		t.Fatal(m.View())
+	}
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyBackspace})
+	m, _ = advance(m, key("2"))
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.View(), "First") || !strings.Contains(m.View(), "Added to source") || !strings.Contains(m.View(), "https://example.org/one") || !strings.Contains(m.View(), "j/k") {
+		t.Fatal(m.View())
+	}
+	m, _ = advance(m, key("j"))
+	if !strings.Contains(m.View(), "Second") {
+		t.Fatal(m.View())
+	}
+	m, cmd := advance(m, key("o"))
+	if cmd == nil {
+		t.Fatal("no browser effect")
+	}
+	m, _ = advance(m, cmd())
+	if len(opened) != 1 || opened[0] != "https://example.org/two" {
+		t.Fatalf("opened %v", opened)
+	}
+	m, cmd = advance(m, key("?"))
+	if !strings.Contains(m.View(), "Help") {
+		t.Fatal(m.View())
+	}
+	m, cmd = advance(m, key("q"))
+	if cmd == nil || cmd() != tea.Quit() {
+		t.Fatal("quit failed")
+	}
+}
+func TestLaunchFailureIsActionable(t *testing.T) {
+	m := tea.Model(tui.NewModel(psst.NewSession(source(func(context.Context) ([]byte, error) { return nil, errors.New("offline") })), func(string) error { return nil }))
+	m, _ = advance(m, m.Init()())
+	if !strings.Contains(m.View(), "refresh failed") || !strings.Contains(m.View(), "retry") {
+		t.Fatal(m.View())
+	}
+}
+func TestBrowserFailureKeepsShortlist(t *testing.T) {
+	m := tea.Model(tui.NewModel(psst.NewSession(source(func(context.Context) ([]byte, error) { return []byte(data), nil })), func(string) error { return errors.New("browser unavailable") }))
+	m, _ = advance(m, m.Init()())
+	m, _ = advance(m, key("1"))
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
+	before := m.View()
+	m, cmd := advance(m, key("o"))
+	m, _ = advance(m, cmd())
+	if !strings.Contains(m.View(), "browser unavailable") || !strings.Contains(m.View(), "First") || !strings.Contains(before, "First") {
+		t.Fatal(m.View())
+	}
+}
