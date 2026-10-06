@@ -239,3 +239,86 @@ func TestDiscoverySessionReportsSourceFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestDiscoverySessionDecisionsAcrossProfilesAndRestart(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	feed := []byte(`[{"id":"same","company_name":"First","title":"Old title","category":"Software","active":true,"is_visible":true,"terms":["Summer 2027"],"locations":["Remote in USA","San Francisco, CA"],"date_posted":1800000000,"url":"https://example.org/one"},{"id":"untouched","company_name":"Second","title":"Intern","category":"Software","active":true,"is_visible":true,"terms":["Summer 2027"],"locations":["Remote in USA","San Francisco, CA"],"date_posted":1700000000,"url":"https://example.org/two"}]`)
+	newSession := func(data []byte) *psst.Session {
+		s := psst.NewSession(sourceFunc(func(context.Context) ([]byte, error) { return data, nil }))
+		if err := s.Load(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := newSession(feed)
+	s.SelectProfile("Remote")
+	before, _ := s.Shortlist(2)
+	if len(before.Opportunities) != 2 {
+		t.Fatalf("initial: %+v", before)
+	}
+	if err := s.Decide("same", psst.Applied); err != nil {
+		t.Fatal(err)
+	}
+	unchanged, _ := s.Shortlist(2)
+	if len(unchanged.Opportunities) != 1 || unchanged.Opportunities[0].ID != "untouched" {
+		t.Fatalf("exclusions: %+v", unchanged)
+	}
+	history := s.History()
+	if len(history) != 1 || history[0].Status != psst.Applied {
+		t.Fatalf("history: %+v", history)
+	}
+	renamed := []byte(strings.Replace(string(feed), "Old title", "New title", 1))
+	restarted := newSession(renamed)
+	restarted.SelectProfile("California in-person")
+	got, _ := restarted.Shortlist(2)
+	if len(got.Opportunities) != 1 || got.Opportunities[0].ID != "untouched" {
+		t.Fatalf("across profile: %+v", got)
+	}
+	if err := restarted.Decide("untouched", psst.Dismissed); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.Undo("same"); err != nil {
+		t.Fatal(err)
+	}
+	next := newSession(renamed)
+	next.SelectProfile("Remote")
+	got, _ = next.Shortlist(2)
+	if len(got.Opportunities) != 1 || got.Opportunities[0].ID != "same" || got.Opportunities[0].Role != "New title" {
+		t.Fatalf("undo after restart: %+v", got)
+	}
+	history = next.History()
+	if len(history) != 1 || history[0].ID != "untouched" || history[0].Status != psst.Dismissed {
+		t.Fatalf("history after undo: %+v", history)
+	}
+}
+
+func TestDiscoverySessionFailedDecisionSaveKeepsPriorDecisions(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	s := psst.NewSession(sourceFunc(func(context.Context) ([]byte, error) { return []byte(listings), nil }))
+	if err := s.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.SelectProfile("Remote")
+	if err := s.Decide("a", psst.Applied); err != nil {
+		t.Fatal(err)
+	}
+	blocked := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocked, []byte("occupied"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.SetDecisionsPath(filepath.Join(blocked, "decisions.json"))
+	if err := s.Decide("b", psst.Dismissed); err == nil {
+		t.Fatal("false success on failed save")
+	}
+	if err := s.Undo("a"); err == nil {
+		t.Fatal("false undo on failed save")
+	}
+	history := s.History()
+	if len(history) != 1 || history[0].ID != "a" || history[0].Status != psst.Applied {
+		t.Fatalf("failed save changed status: %+v", history)
+	}
+	got, _ := s.Shortlist(5)
+	if len(got.Opportunities) != 2 || got.Opportunities[0].ID != "b" {
+		t.Fatalf("failed save changed shortlist: %+v", got)
+	}
+}

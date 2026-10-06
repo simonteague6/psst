@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -46,6 +47,8 @@ type Session struct {
 	configPath    string
 	createdConfig bool
 	clock         func() time.Time
+	decisionsPath string
+	decisions     map[string]Decision
 }
 
 func NewSession(source Source) *Session { return &Session{source: source, clock: time.Now} }
@@ -88,6 +91,13 @@ func (s *Session) Load(ctx context.Context) error {
 	}
 	s.profiles = profiles
 	s.selected = profiles[0]
+	if s.decisionsPath == "" {
+		s.decisionsPath = filepath.Join(filepath.Dir(path), "decisions.json")
+	}
+	s.decisions, err = readDecisions(s.decisionsPath)
+	if err != nil {
+		return fmt.Errorf("read decisions %s: %w; repair the file and retry", s.decisionsPath, err)
+	}
 	data, err := s.source.Fetch(ctx)
 	if err == nil {
 		err = s.loadDataset(data)
@@ -185,7 +195,7 @@ func (s *Session) Shortlist(count int) (Shortlist, error) {
 	}
 	matches := make([]Opportunity, 0)
 	for _, o := range s.opportunities {
-		if matchesProfile(s.selected, o, s.clock()) {
+		if _, excluded := s.decisions[o.ID]; !excluded && matchesProfile(s.selected, o, s.clock()) {
 			matches = append(matches, o)
 		}
 	}
