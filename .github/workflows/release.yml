@@ -1,0 +1,84 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing draft Release Please tag to retry (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-pipeline
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+
+  publish:
+    needs: prepare
+    if: always() && (github.event_name == 'workflow_dispatch' || needs.prepare.outputs.created == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify draft tag and merged release PR
+        id: verify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.prepare.outputs.tag }}
+        run: |
+          sha=$(sh scripts/verify-release.sh "$RELEASE_TAG")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.verify.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check exact released commit
+        run: |
+          test -z "$(gofmt -l .)"
+          go mod tidy -diff
+          go vet ./...
+          go test ./...
+          go build ./...
+      - name: Build and verify release assets
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.prepare.outputs.tag }}
+        run: |
+          sh scripts/build-release.sh "$RELEASE_TAG" "$RUNNER_TEMP/psst-dist"
+          cd "$RUNNER_TEMP/psst-dist"
+          shasum -a 256 -c SHA256SUMS
+          for binary in psst_"$RELEASE_TAG"_linux_amd64 psst_"$RELEASE_TAG"_linux_arm64; do
+            test -x "$binary"
+          done
+          test "$(./psst_"$RELEASE_TAG"_linux_amd64 --version)" = "psst $RELEASE_TAG"
+      - name: Upload assets then publish draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.prepare.outputs.tag }}
+        run: |
+          test "$(sh scripts/verify-release.sh "$RELEASE_TAG")" = "${{ steps.verify.outputs.sha }}"
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP"/psst-dist/psst_"$RELEASE_TAG"_* "$RUNNER_TEMP"/psst-dist/SHA256SUMS --clobber
+          gh release edit "$RELEASE_TAG" --draft=false
