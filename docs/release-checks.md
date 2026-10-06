@@ -6,7 +6,7 @@ This is a build and verification procedure, **not a published release**. Use a S
 
 From the repository root run `go test ./...`, `go vet ./...`, and `go test -race ./...` where supported. `go test ./cmd/psst -run TestReleaseBuildsVersionedStandaloneExecutables -count=1` builds macOS arm64/amd64 and Linux arm64/amd64 with CGO disabled; it checks executable output, ELF magic on Linux, and runs `--version` for the host binary. `sh scripts/build-release.sh v1.0.0 ./dist` produces four standalone binaries, with no source listings included. `file ./dist/*` checks their platform architecture; check each binary's version on its target OS before publication. Builds are not a substitute for platform terminal checks.
 
-## Manual terminal smoke gate — not yet run
+## Manual terminal smoke gate — partially verified
 
 On **both macOS and Linux** (WSL may use Linux build), in a terminal with an isolated home/config/cache root, run the matching binary and verify:
 
@@ -16,7 +16,7 @@ On **both macOS and Linux** (WSL may use Linux build), in a terminal with an iso
 4. Resize the terminal at profile, shortlist, and history screens; verify usable rendering, visible instructions and error/warning text; quit cleanly with `q`.
 5. Disconnect the network after a successful refresh and relaunch: verify cached warning and download time; with no cache, verify the refresh error.
 
-Live network listings and browser actions are deliberately excluded from automated tests. No Linux terminal or browser integration smoke result is claimed here; cross-compilation only verifies the build. A macOS terminal smoke result also remains unverified. Record actual terminal, OS/architecture, date, and pass/fail observations when these are performed.
+Live network listings and browser actions are deliberately excluded from automated tests. No Linux terminal or browser integration smoke result is claimed here; cross-compilation only verifies the build. Simon reports successful macOS terminal testing with `go run ./cmd/psst`: normal online discovery, an actionable error with no results when offline without `listings.json`, and cached fallback with the download timestamp when offline with a populated cache. These are user-reported source-run checks, not standalone-binary or full-scenario validation. Remaining macOS scenarios and Linux terminal checks are still pending. Record actual terminal, OS/architecture, date, and pass/fail observations when these are performed.
 
 ## Upstream access/reuse gate — unresolved
 
