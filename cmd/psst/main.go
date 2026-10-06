@@ -21,7 +21,7 @@ func openBrowser(url string) error {
 	if runtime.GOOS == "linux" {
 		name = "xdg-open"
 	}
-	return exec.Command(name, args...).Start()
+	return exec.Command(name, args...).Run()
 }
 
 var version = "dev"

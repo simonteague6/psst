@@ -10,6 +10,24 @@ import (
 	"testing"
 )
 
+func TestOpenBrowserReportsLauncherFailure(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("browser launcher is only configured for Linux and macOS")
+	}
+	name := "open"
+	if runtime.GOOS == "linux" {
+		name = "xdg-open"
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nexit 23\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	if err := openBrowser("https://example.org/apply"); err == nil || !strings.Contains(err.Error(), "exit status 23") {
+		t.Fatalf("launcher exit should be reported: %v", err)
+	}
+}
+
 func TestReleaseBuildsVersionedStandaloneExecutables(t *testing.T) {
 	root := filepath.Join("..", "..")
 	out := t.TempDir()

@@ -188,6 +188,38 @@ func TestDiscoverySessionInvalidRefreshPreservesValidCache(t *testing.T) {
 	}
 }
 
+func TestDiscoverySessionBlankMetadataRefreshPreservesCacheAcrossLaunches(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "psst", "listings.json")
+	first := time.Date(2027, 1, 16, 10, 30, 0, 0, time.UTC)
+	good := psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return []byte(listings), nil }), path, func() time.Time { return first })
+	if err := good.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ field, old, replacement string }{
+		{"terms", `"terms":["Summer 2027"]`, `"terms":[" "]`},
+		{"locations", `"locations":["Remote in USA"]`, `"locations":[""]`},
+	} {
+		bad := strings.Replace(string(batchFeed(1)), tc.old, tc.replacement, 1)
+		s := psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return []byte(bad), nil }), path, func() time.Time { return first.Add(time.Hour) })
+		if err := s.Load(context.Background()); err != nil {
+			t.Fatalf("refresh with blank %s: %v", tc.field, err)
+		}
+		got, err := cachedRemoteShortlist(t, s, 1)
+		if err != nil || len(got.Opportunities) != 1 || got.Opportunities[0].ID != "a" || !strings.Contains(got.Warning, "Cached") {
+			t.Fatalf("fallback for blank %s: %+v %v", tc.field, got, err)
+		}
+	}
+	offline := psst.NewCachedSession(sourceFunc(func(context.Context) ([]byte, error) { return nil, errors.New("offline") }), path, nil)
+	if err := offline.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cachedRemoteShortlist(t, offline, 1)
+	if err != nil || len(got.Opportunities) != 1 || got.Opportunities[0].ID != "a" || !strings.Contains(got.Warning, "2027-01-16 10:30") {
+		t.Fatalf("cache overwritten: %+v %v", got, err)
+	}
+}
+
 func TestDiscoverySessionCacheFailuresAreVisible(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()

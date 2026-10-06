@@ -180,7 +180,19 @@ func (s *Session) loadDataset(data []byte) error {
 }
 func validListing(r source.Listing) bool {
 	u, err := url.Parse(r.URL)
-	return r.ID != "" && r.Company != "" && r.Role != "" && r.Category != "" && len(r.Terms) > 0 && r.DatePosted > 0 && len(r.Locations) > 0 && err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+	return strings.TrimSpace(r.ID) != "" && strings.TrimSpace(r.Company) != "" && strings.TrimSpace(r.Role) != "" && strings.TrimSpace(r.Category) != "" && nonblankValues(r.Terms) && r.DatePosted > 0 && nonblankValues(r.Locations) && err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+}
+
+func nonblankValues(values []string) bool {
+	if len(values) == 0 {
+		return false
+	}
+	for _, value := range values {
+		if strings.TrimSpace(value) == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func contains(values []string, target string) bool {
