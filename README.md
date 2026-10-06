@@ -5,7 +5,7 @@
 Psst brings software engineering internship opportunities to your terminal. Pick a profile, get a short list, and open the leads you want to apply to.
 
 > [!IMPORTANT]
-> No verified public release yet. Build locally. Permission and platform checks remain open; see [release checks](docs/release-checks.md) before distributing binaries or source listings.
+> Before the first public release, build locally. The user reports standalone macOS and Linux checks complete, but upstream reuse permission is not independently established; see [release checks](docs/release-checks.md). Releases contain executables, not source listings.
 
 ## Run
 
@@ -19,6 +19,19 @@ go build -o psst ./cmd/psst
 ```
 
 Internet access is needed to fetch listings. If a refresh fails, Psst can use a previously validated cached dataset and shows its download time.
+
+## Install a release
+
+When a [GitHub Release](https://github.com/simonteague6/psst/releases) is available, download `psst_vX.Y.Z_darwin_arm64` or `psst_vX.Y.Z_darwin_amd64` for macOS, or `psst_vX.Y.Z_linux_arm64` or `psst_vX.Y.Z_linux_amd64` for Linux. Download `SHA256SUMS` from the same release and check it in the download directory:
+
+```sh
+binary=psst_vX.Y.Z_linux_amd64 # substitute your actual downloaded filename
+awk -v name="$binary" '$2 == name' SHA256SUMS | shasum -a 256 -c
+chmod +x "$binary"
+./"$binary" --version
+```
+
+If you download all four binaries, run `shasum -a 256 -c SHA256SUMS` directly (or `sha256sum -c SHA256SUMS` on Linux). Move the executable to a directory on your `PATH` if desired. Psst downloads listings at runtime; an internet connection is needed for the first refresh. Release maintainers: see [release process](docs/release-process.md).
 
 ## Get your leads
 
