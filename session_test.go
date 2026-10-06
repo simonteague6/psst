@@ -27,8 +27,12 @@ const listings = `[
 ]`
 
 func TestDiscoverySessionRemoteSummerShortlist(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	s := psst.NewSession(sourceFunc(func(context.Context) ([]byte, error) { return []byte(listings), nil }))
 	if err := s.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SelectProfile("Remote"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Shortlist(5)
@@ -58,12 +62,14 @@ func TestDiscoverySessionRemoteSummerShortlist(t *testing.T) {
 }
 
 func TestDiscoverySessionRejectsCountsAndReportsNoMatches(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	s := psst.NewSession(sourceFunc(func(context.Context) ([]byte, error) {
 		return []byte(`[{"id":"in-person","company_name":"One","title":"Intern","category":"Software","active":true,"is_visible":true,"terms":["Summer 2027"],"locations":["Boston, MA"],"date_posted":1800000000,"url":"https://example.org/apply"}]`), nil
 	}))
 	if err := s.Load(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	s.SelectProfile("Remote")
 	for _, n := range []int{0, -1} {
 		if _, err := s.Shortlist(n); err == nil {
 			t.Fatalf("accepted %d", n)
@@ -76,6 +82,7 @@ func TestDiscoverySessionRejectsCountsAndReportsNoMatches(t *testing.T) {
 }
 
 func TestDiscoverySessionDoesNotReuseDataAfterFailedRefresh(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	calls := 0
 	s := psst.NewSession(sourceFunc(func(context.Context) ([]byte, error) {
 		calls++
@@ -96,6 +103,7 @@ func TestDiscoverySessionDoesNotReuseDataAfterFailedRefresh(t *testing.T) {
 }
 
 func TestDiscoverySessionReportsSourceFailures(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	for _, tc := range []struct {
 		name  string
 		fetch sourceFunc
