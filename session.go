@@ -36,6 +36,8 @@ type Shortlist struct {
 
 type Session struct {
 	source        Source
+	cachePath     string
+	now           func() time.Time
 	opportunities []Opportunity
 	warning       string
 	loaded        bool
@@ -43,35 +45,75 @@ type Session struct {
 
 func NewSession(source Source) *Session { return &Session{source: source} }
 
+// NewCachedSession retains validated source data between launches at cachePath.
+// now is the clock used to record the download time, not source-added dates.
+func NewCachedSession(source Source, cachePath string, now func() time.Time) *Session {
+	return &Session{source: source, cachePath: cachePath, now: now}
+}
+
 func (s *Session) Load(ctx context.Context) error {
 	s.loaded = false
 	s.opportunities = nil
 	s.warning = ""
 	data, err := s.source.Fetch(ctx)
-	if err != nil {
-		return fmt.Errorf("refresh failed: %w; check your connection and retry", err)
+	if err == nil {
+		err = s.loadDataset(data)
 	}
+	if err == nil {
+		if s.cachePath != "" {
+			clock := s.now
+			if clock == nil {
+				clock = time.Now
+			}
+			if saveErr := writeCache(s.cachePath, cachedDataset{DownloadedAt: clock().UTC(), Data: data}); saveErr != nil {
+				s.warning = strings.TrimSpace(s.warning + " Cache save failed: " + saveErr.Error() + "; this download may not be available offline.")
+			}
+		}
+		return nil
+	}
+	if s.cachePath != "" {
+		cached, readErr := readCache(s.cachePath)
+		if readErr == nil {
+			readErr = s.loadDataset(cached.Data)
+		}
+		if readErr == nil {
+			s.warning = fmt.Sprintf("Cached dataset (downloaded %s UTC): refresh failed: %v. %s", cached.DownloadedAt.UTC().Format("2006-01-02 15:04"), err, s.warning)
+			return nil
+		}
+		return fmt.Errorf("refresh failed: %w; no usable cache (%v); check your connection and retry", err, readErr)
+	}
+	return fmt.Errorf("refresh failed: %w; check your connection and retry", err)
+}
+
+func (s *Session) loadDataset(data []byte) error {
 	records, err := source.Parse(data)
 	if err != nil {
-		return fmt.Errorf("refresh failed: invalid source JSON: %w", err)
+		return fmt.Errorf("invalid source JSON: %w", err)
 	}
 	if len(records) == 0 {
-		return errors.New("refresh failed: source dataset is empty; retry later")
+		return errors.New("source dataset is empty; retry later")
 	}
 	opportunities := make([]Opportunity, 0)
 	invalid := 0
+	valid := 0
 	ids := make(map[string]bool)
 	for _, r := range records {
+		usable := validListing(r)
+		if usable {
+			valid++
+		}
 		if !r.Active || !r.Visible || (r.Category != "Software" && r.Category != "Software Engineering") || !contains(r.Terms, "Summer 2027") || !remote(r.Locations) {
 			continue
 		}
-		u, e := url.Parse(r.URL)
-		if r.ID == "" || r.Company == "" || r.Role == "" || r.DatePosted <= 0 || len(r.Locations) == 0 || e != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || ids[r.ID] {
+		if !usable || ids[r.ID] {
 			invalid++
 			continue
 		}
 		ids[r.ID] = true
 		opportunities = append(opportunities, Opportunity{ID: r.ID, Company: r.Company, Role: r.Role, Locations: r.Locations, Seasons: r.Terms, SourceAddedDate: time.Unix(r.DatePosted, 0).UTC().Format("2006-01-02"), ApplicationURL: r.URL, added: r.DatePosted})
+	}
+	if valid == 0 {
+		return errors.New("source dataset has no valid listings; retry later")
 	}
 	sort.Slice(opportunities, func(i, j int) bool {
 		if opportunities[i].added == opportunities[j].added {
@@ -87,6 +129,11 @@ func (s *Session) Load(ctx context.Context) error {
 	}
 	return nil
 }
+func validListing(r source.Listing) bool {
+	u, err := url.Parse(r.URL)
+	return r.ID != "" && r.Company != "" && r.Role != "" && r.Category != "" && len(r.Terms) > 0 && r.DatePosted > 0 && len(r.Locations) > 0 && err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+}
+
 func contains(values []string, target string) bool {
 	for _, v := range values {
 		if v == target {
