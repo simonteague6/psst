@@ -23,7 +23,14 @@ func openBrowser(url string) error {
 	}
 	return exec.Command(name, args...).Start()
 }
+
+var version = "dev"
+
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("psst " + version)
+		return
+	}
 	root := os.Getenv("XDG_CACHE_HOME")
 	if root == "" {
 		home, err := os.UserHomeDir()
