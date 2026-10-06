@@ -45,6 +45,8 @@ func card(lines []string, selected bool, width int) string {
 	var rows []string
 	if width >= 4 {
 		rows = append(rows, "")
+	} else if selected {
+		rows = append(rows, styled(marker, accent, false))
 	}
 	for _, line := range lines {
 		rows = append(rows, strings.Split(ansi.Hardwrap(ansi.Wrap(line, inner, ""), inner, true), "\n")...)

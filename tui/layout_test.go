@@ -137,6 +137,9 @@ func TestTinyWidthsKeepOpportunityTextAccessible(t *testing.T) {
 	for _, width := range []int{1, 2, 3} {
 		m := discovery(t)
 		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 1})
+		if !strings.Contains(ansi.Strip(m.View()), "▎") {
+			t.Fatalf("width %d has no non-color selection marker", width)
+		}
 		var seen strings.Builder
 		for i := 0; i < 180; i++ {
 			seen.WriteString(strings.ReplaceAll(ansi.Strip(m.View()), " ", ""))
