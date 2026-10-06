@@ -120,6 +120,50 @@ func TestPartialMatchExplanationIsPreserved(t *testing.T) {
 	}
 }
 
+func TestTwoRowTerminalShowsContent(t *testing.T) {
+	m := discovery(t)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 40, Height: 2})
+	m, _ = m.Update(key("j"))
+	for i := 0; i < 4; i++ {
+		if strings.Contains(ansi.Strip(m.View()), "Engineer") {
+			return
+		}
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	}
+	t.Fatal("two-row terminal cannot reveal role: " + m.View())
+}
+
+func TestTinyWidthsKeepOpportunityTextAccessible(t *testing.T) {
+	for _, width := range []int{1, 2, 3} {
+		m := discovery(t)
+		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 1})
+		var seen strings.Builder
+		for i := 0; i < 180; i++ {
+			seen.WriteString(strings.ReplaceAll(ansi.Strip(m.View()), " ", ""))
+			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+		}
+		for _, want := range []string{"Intern", "2027-01-15"} {
+			if !strings.Contains(seen.String(), want) {
+				t.Fatalf("width %d lost %q: %s", width, want, seen.String())
+			}
+		}
+	}
+}
+
+func TestNarrowFooterRetainsHelpHint(t *testing.T) {
+	m := discovery(t)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 28, Height: 8})
+	lines := strings.Split(ansi.Strip(m.View()), "\n")
+	if !strings.Contains(lines[len(lines)-1], "? help") {
+		t.Fatal(lines[len(lines)-1])
+	}
+	m, _ = m.Update(key("?"))
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	if !strings.Contains(m.View(), "Enter confirm") || !strings.Contains(m.View(), "Backspace") || !strings.Contains(m.View(), "Esc return") {
+		t.Fatal(m.View())
+	}
+}
+
 func TestOpportunityPresentation(t *testing.T) {
 	m := discovery(t)
 	view := ansi.Strip(m.View())

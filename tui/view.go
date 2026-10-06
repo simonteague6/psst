@@ -39,15 +39,25 @@ func card(lines []string, selected bool, width int) string {
 		marker = "▎"
 	}
 	inner := max(1, width-4)
-	var rows []string
-	rows = append(rows, "")
-	for _, line := range lines {
-		rows = append(rows, strings.Split(ansi.Wrap(line, inner, ""), "\n")...)
+	if width < 4 {
+		inner = width
 	}
-	rows = append(rows, "")
+	var rows []string
+	if width >= 4 {
+		rows = append(rows, "")
+	}
+	for _, line := range lines {
+		rows = append(rows, strings.Split(ansi.Hardwrap(ansi.Wrap(line, inner, ""), inner, true), "\n")...)
+	}
+	if width >= 4 {
+		rows = append(rows, "")
+	}
 	style := lipgloss.NewStyle().Background(lipgloss.Color(bg)).Foreground(lipgloss.Color(primary))
 	for i, row := range rows {
 		prefix := " " + styled(marker, accent, false) + " "
+		if width < 4 {
+			prefix = ""
+		}
 		rows[i] = style.Render(ansi.Truncate(prefix+row, width, "") + strings.Repeat(" ", max(0, width-ansi.StringWidth(prefix+row))))
 	}
 	return strings.Join(rows, "\n")
@@ -56,7 +66,9 @@ func card(lines []string, selected bool, width int) string {
 func (m Model) content(width int) (string, int) {
 	var parts []string
 	anchor := 0
-	add := func(s string) { parts = append(parts, ansi.Wrap(s, width, "")) }
+	add := func(s string) {
+		parts = append(parts, ansi.Hardwrap(ansi.Wrap(s, width, ""), width, true))
+	}
 	switch m.stage {
 	case "loading":
 		add("Loading source dataset…")
@@ -71,7 +83,7 @@ func (m Model) content(width int) (string, int) {
 		}
 		for i, name := range m.session.Profiles() {
 			if i == m.profileIndex {
-				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 2
+				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 1
 			}
 			add(card([]string{styled(text(name), primary, true)}, i == m.profileIndex, width))
 		}
@@ -86,7 +98,7 @@ func (m Model) content(width int) (string, int) {
 		}
 		for i, d := range history {
 			if i == m.historyIndex {
-				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 2
+				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 1
 			}
 			add(card([]string{styled(text(d.Role), primary, true), styled(text(d.Company), secondary, false), "[" + string(d.Status) + "]"}, i == m.historyIndex, width))
 		}
@@ -103,7 +115,7 @@ func (m Model) content(width int) (string, int) {
 		}
 		for i, opp := range m.shortlist.Opportunities {
 			if i == m.selected {
-				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 2
+				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 1
 			}
 			lines := []string{styled(text(opp.Role), primary, true), styled(text(opp.Company), secondary, false)}
 			if status := m.statuses[opp.ID]; status != "" {
@@ -117,7 +129,7 @@ func (m Model) content(width int) (string, int) {
 		add(text(m.notice))
 	}
 	if m.help {
-		return "Help\n\nj/k or arrows navigate\no open application\na applied; d dismiss; u undo\nm show more; h history\nPgUp/PgDn scroll details\n? or Esc close help; q quit\n\nOpening a link does not apply for you. Check eligibility at the application page. Remote geography is the source label, not a US eligibility claim.", 0
+		return "Help\n\nj/k or arrows navigate\nEnter confirm profile / count\nBackspace edit count\no open application\na applied; d dismiss; u undo\nm show more; h history\nEsc return from history\nPgUp/PgDn or Ctrl-U/Ctrl-D scroll details\n? or Esc close help; q or Ctrl-C quit\n\nOpening a link does not apply for you. Check eligibility at the application page. Remote geography is the source label, not a US eligibility claim.", 0
 	}
 	return strings.Join(parts, "\n\n"), anchor
 }
@@ -140,7 +152,7 @@ func (m Model) footer() string {
 // layout reserves one row each for the header and shortcut bar.
 func (m Model) layout() ([]string, int) {
 	content, anchor := m.content(m.contentWidth())
-	return strings.Split(ansi.Wrap(content, m.contentWidth(), ""), "\n"), anchor
+	return strings.Split(ansi.Hardwrap(content, m.contentWidth(), true), "\n"), anchor
 }
 
 func (m Model) contentWidth() int {
@@ -183,6 +195,8 @@ func (m Model) View() string {
 	rows := []string{header}
 	if m.height == 1 {
 		rows = lines[offset : offset+1]
+	} else if m.height == 2 {
+		rows = append(rows, lines[offset])
 	} else {
 		for i := 0; i < m.height-2; i++ {
 			row := ""
@@ -197,6 +211,12 @@ func (m Model) View() string {
 		}
 		if m.help {
 			footer = "? / Esc close help   PgUp/PgDn scroll   q quit"
+		}
+		if ansi.StringWidth(footer) > m.contentWidth() {
+			footer = "? help  q quit"
+			if m.contentWidth() < ansi.StringWidth(footer) {
+				footer = "? help"
+			}
 		}
 		rows = append(rows, styled(footer, muted, false))
 	}
