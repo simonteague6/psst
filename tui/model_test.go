@@ -20,6 +20,7 @@ const data = `[{"id":"one","company_name":"First","title":"Intern","category":"S
 func key(s string) tea.KeyMsg                               { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
 func advance(m tea.Model, msg tea.Msg) (tea.Model, tea.Cmd) { return m.Update(msg) }
 func TestTerminalDiscoveryRun(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	opened := []string{}
 	m := tea.Model(tui.NewModel(psst.NewSession(source(func(context.Context) ([]byte, error) { return []byte(data), nil })), func(u string) error { opened = append(opened, u); return nil }))
 	if !strings.Contains(m.View(), "Loading") {
@@ -30,9 +31,12 @@ func TestTerminalDiscoveryRun(t *testing.T) {
 		t.Fatal("no launch refresh")
 	}
 	m, _ = advance(m, init())
-	if !strings.Contains(m.View(), "count") {
+	if !strings.Contains(m.View(), "Select one profile") {
 		t.Fatal(m.View())
 	}
+	m, _ = advance(m, key("j"))
+	m, _ = advance(m, key("j"))
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
 	m, _ = advance(m, key("0"))
 	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
 	if !strings.Contains(m.View(), "positive") {
@@ -66,6 +70,7 @@ func TestTerminalDiscoveryRun(t *testing.T) {
 	}
 }
 func TestLaunchFailureIsActionable(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := tea.Model(tui.NewModel(psst.NewSession(source(func(context.Context) ([]byte, error) { return nil, errors.New("offline") })), func(string) error { return nil }))
 	m, _ = advance(m, m.Init()())
 	if !strings.Contains(m.View(), "refresh failed") || !strings.Contains(m.View(), "retry") {
@@ -73,8 +78,12 @@ func TestLaunchFailureIsActionable(t *testing.T) {
 	}
 }
 func TestBrowserFailureKeepsShortlist(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := tea.Model(tui.NewModel(psst.NewSession(source(func(context.Context) ([]byte, error) { return []byte(data), nil })), func(string) error { return errors.New("browser unavailable") }))
 	m, _ = advance(m, m.Init()())
+	m, _ = advance(m, key("j"))
+	m, _ = advance(m, key("j"))
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
 	m, _ = advance(m, key("1"))
 	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
 	before := m.View()

@@ -15,14 +15,15 @@ type openResult struct{ err error }
 
 // Model drives the public discovery session; browser opening is an injected effect.
 type Model struct {
-	session   *psst.Session
-	open      func(string) error
-	stage     string
-	input     string
-	shortlist psst.Shortlist
-	selected  int
-	notice    string
-	help      bool
+	session      *psst.Session
+	open         func(string) error
+	stage        string
+	input        string
+	shortlist    psst.Shortlist
+	selected     int
+	notice       string
+	help         bool
+	profileIndex int
 }
 
 func NewModel(s *psst.Session, open func(string) error) Model {
@@ -38,7 +39,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.stage = "error"
 			m.notice = v.err.Error()
 		} else {
-			m.stage = "count"
+			m.stage = "profile"
 		}
 	case openResult:
 		if v.err != nil {
@@ -51,7 +52,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "q", "ctrl+c":
 			return m, tea.Quit
 		}
-		if m.stage == "count" {
+		if m.stage == "profile" {
+			switch v.String() {
+			case "j", "down":
+				if m.profileIndex < len(m.session.Profiles())-1 {
+					m.profileIndex++
+				}
+			case "k", "up":
+				if m.profileIndex > 0 {
+					m.profileIndex--
+				}
+			case "enter":
+				if err := m.session.SelectProfile(m.session.Profiles()[m.profileIndex]); err != nil {
+					m.notice = err.Error()
+				} else {
+					m.stage = "count"
+					m.notice = ""
+				}
+			}
+		} else if m.stage == "count" {
 			switch v.Type {
 			case tea.KeyBackspace:
 				if len(m.input) > 0 {
@@ -112,8 +131,22 @@ func (m Model) View() string {
 		b.WriteString("Loading source dataset…\n")
 	case "error":
 		b.WriteString("Refresh error: " + m.notice + "\n")
+	case "profile":
+		if m.session.CreatedConfig() {
+			fmt.Fprintf(&b, "Example configuration created: %s\n", m.session.ConfigPath())
+		} else {
+			fmt.Fprintf(&b, "Edit profiles in %s\n", m.session.ConfigPath())
+		}
+		b.WriteString("Select one profile (j/k or arrows, Enter confirm; q quit):\n")
+		for i, name := range m.session.Profiles() {
+			marker := " "
+			if i == m.profileIndex {
+				marker = ">"
+			}
+			fmt.Fprintf(&b, "%s %s\n", marker, name)
+		}
 	case "count":
-		fmt.Fprintf(&b, "Profile: Remote (source-designated geography), Summer 2027, Software.\nRequested count: %s\nEnter count, Enter confirm; q quit.\n", m.input)
+		fmt.Fprintf(&b, "Profile: %s. Requested count: %s\nEnter count, Enter confirm; q quit.\n", m.session.Profiles()[m.profileIndex], m.input)
 	case "shortlist":
 		b.WriteString(m.shortlist.Message + "\n")
 		if m.shortlist.Warning != "" {
