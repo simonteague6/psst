@@ -3,6 +3,7 @@ package tui_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -112,6 +113,76 @@ func TestBrowserFailureKeepsShortlist(t *testing.T) {
 	m, cmd := advance(m, key("o"))
 	m, _ = advance(m, cmd())
 	if !strings.Contains(m.View(), "browser unavailable") || !strings.Contains(m.View(), "First") || !strings.Contains(before, "First") {
+		t.Fatal(m.View())
+	}
+}
+
+func TestTerminalDecisionsHistoryAndUndoAfterRestart(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	launch := func() tea.Model {
+		m := tea.Model(tui.NewModel(psst.NewSession(source(func(context.Context) ([]byte, error) { return []byte(data), nil })), func(string) error { return nil }))
+		m, _ = advance(m, m.Init()())
+		m, _ = advance(m, key("j"))
+		m, _ = advance(m, key("j"))
+		m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
+		m, _ = advance(m, key("2"))
+		m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
+		return m
+	}
+	m := launch()
+	m, _ = advance(m, key("a"))
+	if !strings.Contains(m.View(), "Applied") || !strings.Contains(m.View(), "Second") || !strings.Contains(m.View(), "First") {
+		t.Fatal(m.View())
+	}
+	m, _ = advance(m, key("j"))
+	m, _ = advance(m, key("d"))
+	if !strings.Contains(m.View(), "Dismissed") || !strings.Contains(m.View(), "First") {
+		t.Fatal(m.View())
+	}
+	restarted := launch()
+	if !strings.Contains(restarted.View(), "No matching opportunities") {
+		t.Fatal(restarted.View())
+	}
+	restarted, _ = advance(restarted, key("h"))
+	if !strings.Contains(restarted.View(), "First") || !strings.Contains(restarted.View(), "applied") || !strings.Contains(restarted.View(), "dismissed") {
+		t.Fatal(restarted.View())
+	}
+	restarted, _ = advance(restarted, key("u"))
+	if !strings.Contains(restarted.View(), "Undone") {
+		t.Fatal(restarted.View())
+	}
+	restarted, _ = advance(restarted, key("esc"))
+	if !strings.Contains(restarted.View(), "No matching opportunities") {
+		t.Fatal("undo changed current batch: " + restarted.View())
+	}
+	next := launch()
+	if !strings.Contains(next.View(), "First") || strings.Contains(next.View(), "Second") {
+		t.Fatal(next.View())
+	}
+}
+
+func TestTerminalFailedDecisionSaveDoesNotClaimApplied(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	blocked := filepath.Join(t.TempDir(), "occupied")
+	if err := os.WriteFile(blocked, []byte("file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := psst.NewSession(source(func(context.Context) ([]byte, error) { return []byte(data), nil }))
+	m := tea.Model(tui.NewModel(s, func(string) error { return nil }))
+	m, _ = advance(m, m.Init()())
+	s.SetDecisionsPath(filepath.Join(blocked, "decisions.json"))
+	m, _ = advance(m, key("j"))
+	m, _ = advance(m, key("j"))
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = advance(m, key("1"))
+	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = advance(m, key("o")) // browser result intentionally not processed: no status effect
+	m, _ = advance(m, key("a"))
+	if !strings.Contains(m.View(), "decision not saved") || strings.Contains(m.View(), "[applied]") {
+		t.Fatal(m.View())
+	}
+	m, _ = advance(m, key("h"))
+	if !strings.Contains(m.View(), "No applied or dismissed") {
 		t.Fatal(m.View())
 	}
 }

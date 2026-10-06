@@ -24,10 +24,12 @@ type Model struct {
 	notice       string
 	help         bool
 	profileIndex int
+	historyIndex int
+	statuses     map[string]psst.Status
 }
 
 func NewModel(s *psst.Session, open func(string) error) Model {
-	return Model{session: s, open: open, stage: "loading"}
+	return Model{session: s, open: open, stage: "loading", statuses: make(map[string]psst.Status)}
 }
 func (m Model) Init() tea.Cmd {
 	return func() tea.Msg { return loadResult{err: m.session.Load(context.Background())} }
@@ -101,8 +103,62 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 			}
+		} else if m.stage == "history" {
+			history := m.session.History()
+			switch v.String() {
+			case "j", "down":
+				if m.historyIndex < len(history)-1 {
+					m.historyIndex++
+				}
+			case "k", "up":
+				if m.historyIndex > 0 {
+					m.historyIndex--
+				}
+			case "u":
+				if len(history) > 0 {
+					id := history[m.historyIndex].ID
+					if err := m.session.Undo(id); err != nil {
+						m.notice = err.Error()
+					} else {
+						delete(m.statuses, id)
+						m.notice = "Undone decision for " + history[m.historyIndex].Company + ". Eligible for future selection."
+						if m.historyIndex >= len(history)-1 && m.historyIndex > 0 {
+							m.historyIndex--
+						}
+					}
+				}
+			case "esc", "h":
+				m.stage = "shortlist"
+			}
 		} else if m.stage == "shortlist" {
 			switch v.String() {
+			case "h":
+				m.stage = "history"
+				m.historyIndex = 0
+				m.notice = ""
+			case "a", "d", "u":
+				if len(m.shortlist.Opportunities) > 0 {
+					opp := m.shortlist.Opportunities[m.selected]
+					if v.String() == "u" {
+						if err := m.session.Undo(opp.ID); err != nil {
+							m.notice = err.Error()
+						} else {
+							delete(m.statuses, opp.ID)
+							m.notice = "Undone decision for " + opp.Company + ". Eligible for future selection."
+						}
+					} else {
+						status := psst.Applied
+						if v.String() == "d" {
+							status = psst.Dismissed
+						}
+						if err := m.session.Decide(opp.ID, status); err != nil {
+							m.notice = err.Error()
+						} else {
+							m.statuses[opp.ID] = status
+							m.notice = strings.ToUpper(string(status[:1])) + string(status[1:]) + " " + opp.Company + ". Saved locally."
+						}
+					}
+				}
 			case "j", "down":
 				if m.selected < len(m.shortlist.Opportunities)-1 {
 					m.selected++
@@ -147,6 +203,20 @@ func (m Model) View() string {
 		}
 	case "count":
 		fmt.Fprintf(&b, "Profile: %s. Requested count: %s\nEnter count, Enter confirm; q quit.\n", m.session.Profiles()[m.profileIndex], m.input)
+	case "history":
+		b.WriteString("Excluded opportunities (all profiles):\n")
+		history := m.session.History()
+		if len(history) == 0 {
+			b.WriteString("No applied or dismissed opportunities.\n")
+		}
+		for i, d := range history {
+			marker := " "
+			if i == m.historyIndex {
+				marker = ">"
+			}
+			fmt.Fprintf(&b, "%s %s — %s [%s] (source ID: %s)\n", marker, d.Company, d.Role, d.Status, d.ID)
+		}
+		b.WriteString("j/k or arrows navigate; u undo selected decision; Esc or h return; q quit.\n")
 	case "shortlist":
 		b.WriteString(m.shortlist.Message + "\n")
 		if m.shortlist.Warning != "" {
@@ -157,9 +227,13 @@ func (m Model) View() string {
 			if i == m.selected {
 				marker = ">"
 			}
-			fmt.Fprintf(&b, "%s %d. %s — %s\n    Locations: %s | Season: %s | Added to source: %s\n    Apply: %s\n", marker, i+1, opp.Company, opp.Role, strings.Join(opp.Locations, ", "), strings.Join(opp.Seasons, ", "), opp.SourceAddedDate, opp.ApplicationURL)
+			fmt.Fprintf(&b, "%s %d. %s — %s", marker, i+1, opp.Company, opp.Role)
+			if status := m.statuses[opp.ID]; status != "" {
+				fmt.Fprintf(&b, " [%s]", status)
+			}
+			fmt.Fprintf(&b, "\n    Locations: %s | Season: %s | Added to source: %s\n    Apply: %s\n", strings.Join(opp.Locations, ", "), strings.Join(opp.Seasons, ", "), opp.SourceAddedDate, opp.ApplicationURL)
 		}
-		b.WriteString("j/k or arrows navigate; o open application link; ? help; q quit.\n")
+		b.WriteString("j/k or arrows navigate; o open link; a applied; d dismiss; u undo; h history; ? help; q quit.\n")
 		if m.help {
 			b.WriteString("Help: Opening a link does not apply for you. Check eligibility at the application page. Remote geography is the source label, not a US eligibility claim.\n")
 		}
