@@ -20,3 +20,8 @@ for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
   arch=${target#*/}
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$out/psst_${version}_${os}_${arch}" ./cmd/psst
 done
+(
+  cd "$out"
+  shasum -a 256 psst_"$version"_* > SHA256SUMS
+  shasum -a 256 -c SHA256SUMS
+)
