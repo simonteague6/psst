@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/simonteague6/psst/compare/v0.1.0...v0.2.0) (2026-10-07)
+
+
+### Features
+
+* **tui:** add minimal fullscreen charcoal interface ([4382a49](https://github.com/simonteague6/psst/commit/4382a49d59b7d814ed3aae52bb005e523640b064))
+
 ## 0.1.0 (2026-10-07)
 
 
