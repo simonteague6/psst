@@ -39,7 +39,9 @@ If you download all four binaries, run `shasum -a 256 -c SHA256SUMS` directly (o
 2. Edit the file to set your seasons, locations, and opportunity age limit. Restart to apply changes. Examples use `Summer 2027`; season names must match the source.
 3. Select a profile and enter how many opportunities you want.
 
-Psst shows matching open opportunities, newest source-added date first. It keeps your profile's filters even when fewer matches are available.
+Psst uses a fullscreen charcoal interface. Each opportunity appears in its own background block, with the role, company, location, season, and source-added date. The selected block has a lighter background and a left marker. Application URLs stay hidden; press `o` to open the selected opportunity.
+
+Psst shows matching open opportunities, newest source-added date first. It keeps your profile's filters even when fewer matches are available. The layout adapts to terminal size; use `PgUp` / `PgDn` (or `Ctrl-U` / `Ctrl-D`) to scroll through details and notices in smaller terminals.
 
 | Key | Action |
 | --- | --- |
@@ -49,8 +51,10 @@ Psst shows matching open opportunities, newest source-added date first. It keeps
 | `u` | Undo a decision |
 | `m` | Show more without repeats in this run |
 | `h` | View applied and dismissed opportunities |
-| `?` | Help |
-| `q` | Quit |
+| `PgUp` / `PgDn`, `Ctrl-U` / `Ctrl-D` | Scroll details and notices |
+| `?` | Toggle help on any screen |
+| `Esc` | Close help or return from history |
+| `q` / `Ctrl-C` | Quit and restore the terminal |
 
 Opening a link does not mark an opportunity applied. Decisions stay on your computer and persist across runs and profiles. Psst does not submit applications.
 

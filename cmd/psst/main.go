@@ -43,7 +43,7 @@ func main() {
 	client := &http.Client{Timeout: 30 * time.Second}
 	cachePath := filepath.Join(root, "psst", "listings.json")
 	model := tui.NewModel(psst.NewCachedSession(source.HTTP{Client: client}, cachePath, time.Now), openBrowser)
-	if _, err := tea.NewProgram(model).Run(); err != nil {
+	if _, err := tea.NewProgram(model, tea.WithAltScreen()).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "Psst:", err)
 		os.Exit(1)
 	}

@@ -48,7 +48,7 @@ func TestTerminalDiscoveryRun(t *testing.T) {
 	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyBackspace})
 	m, _ = advance(m, key("2"))
 	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
-	if !strings.Contains(m.View(), "First") || !strings.Contains(m.View(), "Added to source") || !strings.Contains(m.View(), "https://example.org/one") || !strings.Contains(m.View(), "j/k") {
+	if !strings.Contains(m.View(), "First") || !strings.Contains(m.View(), "Added to source") || strings.Contains(m.View(), "https://example.org/one") || !strings.Contains(m.View(), "j/k") {
 		t.Fatal(m.View())
 	}
 	m, _ = advance(m, key("j"))
@@ -180,11 +180,11 @@ func TestTerminalShowMoreAppendsWithoutReplacingCurrentBatch(t *testing.T) {
 		t.Fatal(m.View())
 	}
 	m, _ = advance(m, key("m"))
-	if !strings.Contains(m.View(), "Third") || strings.Count(m.View(), "First —") != 1 {
+	if !strings.Contains(m.View(), "Third") || strings.Count(m.View(), "First") != 1 {
 		t.Fatal(m.View())
 	}
 	m, _ = advance(m, key("m"))
-	if !strings.Contains(m.View(), "No more matching opportunities") || strings.Count(m.View(), "Third —") != 1 {
+	if !strings.Contains(m.View(), "No more matching opportunities") || strings.Count(m.View(), "Third") != 1 {
 		t.Fatal(m.View())
 	}
 }
