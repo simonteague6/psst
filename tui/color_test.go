@@ -117,35 +117,65 @@ func TestFramePaintsEffectiveBackground(t *testing.T) {
 				}
 			}
 			for _, target := range []struct {
-				y  int
-				bg string
-			}{{selected, "#343c41"}, {unselected, "#282e33"}} {
-				if target.y < 0 {
-					if size.Width > 12 {
-						t.Fatalf("missing card %s", target.bg)
-					}
+				name string
+				y    int
+				bg   string
+			}{{"Intern", selected, "#343c41"}, {"Engineer", unselected, "#282e33"}} {
+				if target.y < 0 && size.Width <= 12 {
 					continue
 				}
-				for y := target.y; y >= 0 && cells[y][2].bg == target.bg; y-- {
-					checkCardRow(t, cells[y], y, size.Width, target.bg)
-				}
-				for y := target.y + 1; y < size.Height && cells[y][2].bg == target.bg; y++ {
-					checkCardRow(t, cells[y], y, size.Width, target.bg)
-				}
+				assertCardRectangle(t, cells, target.name, target.y, size.Width, target.bg, 7)
 			}
 		})
 	}
 }
 
-func checkCardRow(t *testing.T, row []colorCell, y, width int, bg string) {
+// assertCardRectangle checks every cell in the contiguous block around a named text row.
+// At full width the expected height also detects missing top or bottom padding.
+func assertCardRectangle(t *testing.T, cells [][]colorCell, name string, textY, width int, bg string, fullWidthRows int) {
 	t.Helper()
-	for x := 2; x < width-2; x++ {
-		if row[x].bg != bg {
-			t.Fatalf("card (%d,%d) bg %s want %s glyph %q", x, y, row[x].bg, bg, row[x].glyph)
+	if textY < 0 {
+		t.Fatalf("missing card %s", name)
+	}
+	if cells[textY][2].bg != bg {
+		t.Fatalf("%s text row (%d,%d) bg %s want %s", name, 2, textY, cells[textY][2].bg, bg)
+	}
+	start, end := textY, textY
+	for start > 0 && cells[start-1][2].bg == bg {
+		start--
+	}
+	for end+1 < len(cells) && cells[end+1][2].bg == bg {
+		end++
+	}
+	if width >= 80 && end-start+1 != fullWidthRows {
+		t.Fatalf("%s rectangle spans rows %d..%d, want %d rows", name, start, end, fullWidthRows)
+	}
+	if width >= 80 && textY != start+1 {
+		t.Fatalf("%s missing top padding row: text %d, start %d", name, textY, start)
+	}
+	if width >= 80 {
+		for _, y := range []int{start - 1, end + 1} {
+			if y >= 0 && y < len(cells) && cells[y][2].bg != "#1c2024" {
+				t.Fatalf("%s outside rectangle row %d bg %s", name, y, cells[y][2].bg)
+			}
 		}
 	}
-	if bg == "#343c41" && row[3].glyph != "▎" {
-		t.Fatalf("selected marker missing at row %d: %q", y, row[3].glyph)
+	for y := start; y <= end; y++ {
+		if width >= 80 {
+			for _, x := range []int{0, 1, width - 2, width - 1} {
+				if cells[y][x].bg != "#1c2024" {
+					t.Fatalf("%s margin (%d,%d) bg %s", name, x, y, cells[y][x].bg)
+				}
+			}
+		}
+		for x := 2; x < width-2; x++ {
+			if cells[y][x].bg != bg {
+				t.Fatalf("%s card (%d,%d) bg %s want %s glyph %q", name, x, y, cells[y][x].bg, bg, cells[y][x].glyph)
+			}
+		}
+		if bg == "#343c41" && cells[y][3].glyph != "▎" {
+			t.Fatalf("%s selected marker missing at row %d: %q", name, y, cells[y][3].glyph)
+		}
 	}
 }
 
@@ -171,19 +201,37 @@ func TestProfileCardsPaintSelectedAndUnselectedRows(t *testing.T) {
 			unselected = y
 		}
 	}
+	assertCardRectangle(t, cells, "California in-person", selected, 80, "#343c41", 3)
+	assertCardRectangle(t, cells, "Remote", unselected, 80, "#282e33", 3)
+}
+
+func TestHistoryCardsPaintSelectedAndUnselectedRectangles(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+	m := discovery(t)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, _ = m.Update(key("a"))
+	m, _ = m.Update(key("j"))
+	m, _ = m.Update(key("d"))
+	m, _ = m.Update(key("h"))
+	cells := effectiveCells(m.View())
 	for _, target := range []struct {
-		y  int
-		bg string
-	}{{selected, "#343c41"}, {unselected, "#282e33"}} {
-		if target.y < 0 {
-			t.Fatalf("profile card %s not visible", target.bg)
+		name string
+		bg   string
+	}{{"Intern", "#343c41"}, {"Engineer", "#282e33"}} {
+		textY := -1
+		for y, row := range cells {
+			var line strings.Builder
+			for _, cell := range row {
+				line.WriteString(cell.glyph)
+			}
+			if strings.Contains(line.String(), target.name) {
+				textY = y
+				break
+			}
 		}
-		for y := target.y; y >= 0 && cells[y][2].bg == target.bg; y-- {
-			checkCardRow(t, cells[y], y, 80, target.bg)
-		}
-		for y := target.y + 1; y < len(cells) && cells[y][2].bg == target.bg; y++ {
-			checkCardRow(t, cells[y], y, 80, target.bg)
-		}
+		assertCardRectangle(t, cells, target.name, textY, 80, target.bg, 5)
 	}
 }
 
