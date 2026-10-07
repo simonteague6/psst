@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -31,6 +32,22 @@ func styled(s, color string, bold bool) string {
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Bold(bold).Render(s)
 }
 
+// paintBackground reasserts the row's fill after nested ANSI styles reset it.
+// Lipgloss wrapping a styled string alone cannot restore background after resets.
+var sgrSequence = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+var backgroundSequence = regexp.MustCompile(`\x1b\[48;[0-9;]*m`)
+
+func paintBackground(row, color string) string {
+	probe := lipgloss.NewStyle().Background(lipgloss.Color(color)).Render("x")
+	fill := backgroundSequence.FindString(probe)
+	if fill == "" { // terminals without color support
+		return row
+	}
+	return fill + sgrSequence.ReplaceAllStringFunc(row, func(sequence string) string {
+		return sequence + fill
+	})
+}
+
 func card(lines []string, selected bool, width int) string {
 	bg := blockBackground
 	marker := " "
@@ -54,13 +71,14 @@ func card(lines []string, selected bool, width int) string {
 	if width >= 4 {
 		rows = append(rows, "")
 	}
-	style := lipgloss.NewStyle().Background(lipgloss.Color(bg)).Foreground(lipgloss.Color(primary))
+	style := lipgloss.NewStyle().Foreground(lipgloss.Color(primary))
 	for i, row := range rows {
 		prefix := " " + styled(marker, accent, false) + " "
 		if width < 4 {
 			prefix = ""
 		}
-		rows[i] = style.Render(ansi.Truncate(prefix+row, width, "") + strings.Repeat(" ", max(0, width-ansi.StringWidth(prefix+row))))
+		value := ansi.Truncate(prefix+row, width, "")
+		rows[i] = paintBackground(style.Render(value+strings.Repeat(" ", max(0, width-ansi.StringWidth(value)))), bg)
 	}
 	return strings.Join(rows, "\n")
 }
@@ -226,10 +244,14 @@ func (m Model) View() string {
 	if m.width >= 10 {
 		margin = "  "
 	}
-	style := lipgloss.NewStyle().Background(lipgloss.Color(background)).Foreground(lipgloss.Color(primary))
 	for i, row := range rows {
-		row = ansi.Truncate(margin+row, m.width, "")
-		rows[i] = style.Render(row + strings.Repeat(" ", max(0, m.width-ansi.StringWidth(row))))
+		row = ansi.Truncate(row, m.width-ansi.StringWidth(margin), "")
+		padding := strings.Repeat(" ", max(0, m.width-ansi.StringWidth(margin)-ansi.StringWidth(row)))
+		if backgroundSequence.MatchString(row) {
+			rows[i] = paintBackground(margin, background) + row + paintBackground(padding, background)
+		} else {
+			rows[i] = paintBackground(margin+row+padding, background)
+		}
 	}
 	return strings.Join(rows, "\n")
 }
