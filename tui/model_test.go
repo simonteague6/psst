@@ -64,7 +64,7 @@ func TestTerminalDiscoveryRun(t *testing.T) {
 		t.Fatalf("opened %v", opened)
 	}
 	m, cmd = advance(m, key("?"))
-	if !strings.Contains(m.View(), "Help") {
+	if !strings.Contains(m.View(), "Keybindings") {
 		t.Fatal(m.View())
 	}
 	m, cmd = advance(m, key("q"))
@@ -144,11 +144,11 @@ func TestTerminalDecisionsHistoryAndUndoAfterRestart(t *testing.T) {
 		t.Fatal(restarted.View())
 	}
 	restarted, _ = advance(restarted, key("h"))
-	if !strings.Contains(restarted.View(), "First") || !strings.Contains(restarted.View(), "applied") || !strings.Contains(restarted.View(), "dismissed") {
+	if !strings.Contains(restarted.View(), "First") || !strings.Contains(restarted.View(), "Applied") || !strings.Contains(restarted.View(), "Dismissed") {
 		t.Fatal(restarted.View())
 	}
 	restarted, _ = advance(restarted, key("u"))
-	if !strings.Contains(restarted.View(), "Undone") {
+	if !strings.Contains(restarted.View(), "Status cleared") {
 		t.Fatal(restarted.View())
 	}
 	restarted, _ = advance(restarted, key("esc"))
@@ -176,7 +176,7 @@ func TestTerminalShowMoreAppendsWithoutReplacingCurrentBatch(t *testing.T) {
 		t.Fatal(m.View())
 	}
 	m, _ = advance(m, key("m"))
-	if !strings.Contains(m.View(), "First") || !strings.Contains(m.View(), "Second") || !strings.Contains(m.View(), "[applied]") {
+	if !strings.Contains(m.View(), "First") || !strings.Contains(m.View(), "Second") || !strings.Contains(m.View(), "Applied") {
 		t.Fatal(m.View())
 	}
 	m, _ = advance(m, key("m"))
@@ -206,7 +206,7 @@ func TestTerminalFailedDecisionSaveDoesNotClaimApplied(t *testing.T) {
 	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
 	m, _ = advance(m, key("o")) // browser result intentionally not processed: no status effect
 	m, _ = advance(m, key("a"))
-	if !strings.Contains(m.View(), "decision not saved") || strings.Contains(m.View(), "[applied]") {
+	if !strings.Contains(m.View(), "decision not saved") || strings.Contains(m.View(), "Applied") {
 		t.Fatal(m.View())
 	}
 	m, _ = advance(m, key("h"))

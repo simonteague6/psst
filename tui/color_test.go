@@ -150,7 +150,11 @@ func assertCardRectangle(t *testing.T, cells [][]colorCell, name string, textY, 
 	if width >= 80 && end-start+1 != fullWidthRows {
 		t.Fatalf("%s rectangle spans rows %d..%d, want %d rows", name, start, end, fullWidthRows)
 	}
-	if width >= 80 && textY != start+1 {
+	textOffset := 1
+	if cells[textY][2].glyph == "█" && fullWidthRows == 5 {
+		textOffset = 2 // history status label precedes the role
+	}
+	if width >= 80 && textY != start+textOffset {
 		t.Fatalf("%s missing top padding row: text %d, start %d", name, textY, start)
 	}
 	if width >= 80 {
@@ -173,7 +177,11 @@ func assertCardRectangle(t *testing.T, cells [][]colorCell, name string, textY, 
 				t.Fatalf("%s card (%d,%d) bg %s want %s glyph %q", name, x, y, cells[y][x].bg, bg, cells[y][x].glyph)
 			}
 		}
-		if bg == "#343c41" && cells[y][3].glyph != "▎" {
+		if cells[textY][2].glyph == "█" {
+			if cells[y][2].glyph != "█" || cells[y][3].glyph != "█" {
+				t.Fatalf("%s status rail missing at row %d", name, y)
+			}
+		} else if bg == "#343c41" && cells[y][3].glyph != "▎" {
 			t.Fatalf("%s selected marker missing at row %d: %q", name, y, cells[y][3].glyph)
 		}
 	}
@@ -247,7 +255,7 @@ func TestOtherScreensPaintTerminalCells(t *testing.T) {
 		for _, k := range stage.keys {
 			m, _ = m.Update(key(k))
 		}
-		for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 16, Height: 6}} {
+		for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 20, Height: 7}, {Width: 16, Height: 6}, {Width: 3, Height: 3}, {Width: 1, Height: 1}} {
 			m, _ = m.Update(size)
 			cells := effectiveCells(m.View())
 			for y, row := range cells {

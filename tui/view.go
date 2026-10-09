@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/simonteague6/psst"
 )
 
 const (
@@ -16,6 +17,8 @@ const (
 	secondary          = "#c1cbd0"
 	muted              = "#aab5bc"
 	accent             = "#9ccae4"
+	appliedColor       = "#94c9a0"
+	dismissedColor     = "#e39797"
 )
 
 // text removes terminal control sequences from source data before layout.
@@ -48,12 +51,40 @@ func paintBackground(row, color string) string {
 	})
 }
 
-func card(lines []string, selected bool, width int) string {
+func statusColor(status psst.Status) string {
+	switch status {
+	case psst.Applied:
+		return appliedColor
+	case psst.Dismissed:
+		return dismissedColor
+	default:
+		return muted
+	}
+}
+
+func statusLabel(status psst.Status) string {
+	switch status {
+	case psst.Applied:
+		return styled("Applied", appliedColor, true)
+	case psst.Dismissed:
+		return styled("Dismissed", dismissedColor, true)
+	default:
+		return ""
+	}
+}
+
+// Opportunity cards have a persistent status rail; setup cards retain their focus marker.
+func card(lines []string, selected bool, width int, status ...psst.Status) string {
 	bg := blockBackground
 	marker := " "
 	if selected {
 		bg = selectedBackground
 		marker = "▎"
+	}
+	markerColor := accent
+	if len(status) > 0 && width >= 4 {
+		marker = "██"
+		markerColor = statusColor(status[0])
 	}
 	inner := max(1, width-4)
 	if width < 4 {
@@ -73,7 +104,10 @@ func card(lines []string, selected bool, width int) string {
 	}
 	style := lipgloss.NewStyle().Foreground(lipgloss.Color(primary))
 	for i, row := range rows {
-		prefix := " " + styled(marker, accent, false) + " "
+		prefix := " " + styled(marker, markerColor, false) + " "
+		if len(status) > 0 {
+			prefix = styled(marker, markerColor, false) + " "
+		}
 		if width < 4 {
 			prefix = ""
 		}
@@ -120,7 +154,7 @@ func (m Model) content(width int) (string, int) {
 			if i == m.historyIndex {
 				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 1
 			}
-			add(card([]string{styled(text(d.Role), primary, true), styled(text(d.Company), secondary, false), "[" + string(d.Status) + "]"}, i == m.historyIndex, width))
+			add(card([]string{statusLabel(d.Status), styled(text(d.Role), primary, true), styled(text(d.Company), secondary, false)}, i == m.historyIndex, width, d.Status))
 		}
 	case "shortlist":
 		if len(m.shortlist.Opportunities) > 0 {
@@ -137,19 +171,15 @@ func (m Model) content(width int) (string, int) {
 			if i == m.selected {
 				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 1
 			}
-			lines := []string{styled(text(opp.Role), primary, true), styled(text(opp.Company), secondary, false)}
-			if status := m.statuses[opp.ID]; status != "" {
-				lines = append(lines, "["+string(status)+"]")
+			status := m.statuses[opp.ID]
+			var lines []string
+			if status != "" {
+				lines = append(lines, statusLabel(status))
 			}
+			lines = append(lines, styled(text(opp.Role), primary, true), styled(text(opp.Company), secondary, false))
 			lines = append(lines, "Locations: "+text(strings.Join(opp.Locations, ", ")), "Season: "+text(strings.Join(opp.Seasons, ", ")), styled("Added to source: "+text(opp.SourceAddedDate), muted, false))
-			add(card(lines, i == m.selected, width))
+			add(card(lines, i == m.selected, width, status))
 		}
-	}
-	if m.notice != "" && m.stage != "error" {
-		add(text(m.notice))
-	}
-	if m.help {
-		return "Help\n\nj/k or arrows navigate\nEnter confirm profile / count\nBackspace edit count\no open application\na applied; d dismiss; u undo\nm show more; h history\nEsc return from history\nPgUp/PgDn or Ctrl-U/Ctrl-D scroll details\n? or Esc close help; q or Ctrl-C quit\n\nOpening a link does not apply for you. Check eligibility at the application page. Remote geography is the source label, not a US eligibility claim.", 0
 	}
 	return strings.Join(parts, "\n\n"), anchor
 }
@@ -171,6 +201,9 @@ func (m Model) footer() string {
 
 // layout reserves one row each for the header and shortcut bar.
 func (m Model) layout() ([]string, int) {
+	if m.help {
+		return m.helpLines(), 0
+	}
 	content, anchor := m.content(m.contentWidth())
 	return strings.Split(ansi.Hardwrap(content, m.contentWidth(), true), "\n"), anchor
 }
@@ -184,7 +217,11 @@ func (m Model) contentWidth() int {
 
 func (m *Model) clampScroll() {
 	lines, _ := m.layout()
-	m.scroll = min(max(0, m.scroll), max(0, len(lines)-max(1, m.height-2)))
+	page := max(1, m.height-2)
+	if m.help {
+		page = m.helpPageSize()
+	}
+	m.scroll = min(max(0, m.scroll), max(0, len(lines)-page))
 }
 
 func (m *Model) followSelection() {
@@ -205,12 +242,15 @@ func (m Model) View() string {
 	if m.height < 1 || m.width < 1 {
 		return ""
 	}
+	if m.help {
+		return m.helpView()
+	}
 	lines, _ := m.layout()
 	page := max(1, m.height-2)
 	offset := min(max(0, m.scroll), max(0, len(lines)-page))
 	header := styled("psst", accent, true)
-	if m.notice != "" && m.stage != "error" && !m.help {
-		header += "  " + styled(text(m.notice), secondary, false)
+	if m.notice != "" && m.stage != "error" {
+		header += "  " + noticeText(m.notice)
 	}
 	rows := []string{header}
 	if m.height == 1 {
@@ -229,16 +269,13 @@ func (m Model) View() string {
 		if len(lines) > page {
 			footer = "PgUp/PgDn scroll   " + footer
 		}
-		if m.help {
-			footer = "? / Esc close help   PgUp/PgDn scroll   q quit"
-		}
 		if ansi.StringWidth(footer) > m.contentWidth() {
-			footer = "? help  q quit"
+			footer = "? help   q quit"
 			if m.contentWidth() < ansi.StringWidth(footer) {
 				footer = "? help"
 			}
 		}
-		rows = append(rows, styled(footer, muted, false))
+		rows = append(rows, shortcutBar(footer))
 	}
 	margin := ""
 	if m.width >= 10 {
