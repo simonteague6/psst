@@ -2,18 +2,19 @@ package tui_test
 
 import (
 	"context"
+	"strings"
+	"testing"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/simonteague6/psst"
 	"github.com/simonteague6/psst/tui"
-	"strings"
-	"testing"
 )
 
 func TestTerminalSelectsOneProfileBeforeCount(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := tea.Model(tui.NewModel(psst.NewSession(source(func(context.Context) ([]byte, error) { return []byte(data), nil })), func(string) error { return nil }))
 	m, _ = m.Update(m.Init()())
-	if !strings.Contains(m.View(), "profiles.toml") || !strings.Contains(m.View(), "California in-person") {
+	if !strings.Contains(m.View(), "profiles.toml") || !strings.Contains(m.View(), "California in-person") || strings.Index(m.View(), "profiles.toml") < strings.Index(m.View(), "Remote") {
 		t.Fatal(m.View())
 	}
 	m, _ = m.Update(key("j"))

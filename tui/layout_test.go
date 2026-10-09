@@ -103,6 +103,38 @@ func TestLongOpportunityDetailsRemainAccessible(t *testing.T) {
 	}
 }
 
+func TestDecisionStatusesDoNotMoveOpportunityDetails(t *testing.T) {
+	m := discovery(t)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	positions := func(view string) map[string]int {
+		result := make(map[string]int)
+		for y, line := range strings.Split(ansi.Strip(view), "\n") {
+			for _, label := range []string{"Intern", "Engineer", "Locations:", "Season:", "Added to source:"} {
+				if strings.Contains(line, label) && !strings.Contains(line, "psst") {
+					result[line] = y
+				}
+			}
+		}
+		return result
+	}
+	for _, width := range []int{80, 40, 28} {
+		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 60})
+		before := positions(m.View())
+		if len(before) == 0 {
+			t.Fatal("no opportunity details visible")
+		}
+		for _, action := range []string{"a", "d", "u"} {
+			m, _ = m.Update(key(action))
+			after := positions(m.View())
+			for line, y := range before {
+				if got, ok := after[line]; !ok || got != y {
+					t.Fatalf("width %d: %s moved %q from row %d to %d", width, action, line, y, got)
+				}
+			}
+		}
+	}
+}
+
 func TestDecisionNoticeVisibleInShortTerminal(t *testing.T) {
 	m := discovery(t)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})

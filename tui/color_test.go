@@ -150,11 +150,7 @@ func assertCardRectangle(t *testing.T, cells [][]colorCell, name string, textY, 
 	if width >= 80 && end-start+1 != fullWidthRows {
 		t.Fatalf("%s rectangle spans rows %d..%d, want %d rows", name, start, end, fullWidthRows)
 	}
-	textOffset := 1
-	if cells[textY][2].glyph == "█" && fullWidthRows == 5 {
-		textOffset = 2 // history status label precedes the role
-	}
-	if width >= 80 && textY != start+textOffset {
+	if width >= 80 && textY != start+1 {
 		t.Fatalf("%s missing top padding row: text %d, start %d", name, textY, start)
 	}
 	if width >= 80 {
@@ -164,6 +160,10 @@ func assertCardRectangle(t *testing.T, cells [][]colorCell, name string, textY, 
 			}
 		}
 	}
+	cardRight := 2
+	for cardRight < width && cells[textY][cardRight].bg == bg {
+		cardRight++
+	}
 	for y := start; y <= end; y++ {
 		if width >= 80 {
 			for _, x := range []int{0, 1, width - 2, width - 1} {
@@ -172,7 +172,7 @@ func assertCardRectangle(t *testing.T, cells [][]colorCell, name string, textY, 
 				}
 			}
 		}
-		for x := 2; x < width-2; x++ {
+		for x := 2; x < cardRight; x++ {
 			if cells[y][x].bg != bg {
 				t.Fatalf("%s card (%d,%d) bg %s want %s glyph %q", name, x, y, cells[y][x].bg, bg, cells[y][x].glyph)
 			}
@@ -211,6 +211,18 @@ func TestProfileCardsPaintSelectedAndUnselectedRows(t *testing.T) {
 	}
 	assertCardRectangle(t, cells, "California in-person", selected, 80, "#343c41", 3)
 	assertCardRectangle(t, cells, "Remote", unselected, 80, "#282e33", 3)
+	for _, y := range []int{selected, unselected} {
+		for x := 2; x < 26; x++ {
+			if cells[y][x].bg == "#1c2024" {
+				t.Fatalf("profile card ends before longest name plus padding at column %d", x)
+			}
+		}
+		for x := 26; x < 80; x++ {
+			if cells[y][x].bg != "#1c2024" {
+				t.Fatalf("profile card exceeds longest name plus padding at column %d", x)
+			}
+		}
+	}
 }
 
 func TestHistoryCardsPaintSelectedAndUnselectedRectangles(t *testing.T) {
@@ -239,7 +251,7 @@ func TestHistoryCardsPaintSelectedAndUnselectedRectangles(t *testing.T) {
 				break
 			}
 		}
-		assertCardRectangle(t, cells, target.name, textY, 80, target.bg, 5)
+		assertCardRectangle(t, cells, target.name, textY, 80, target.bg, 4)
 	}
 }
 

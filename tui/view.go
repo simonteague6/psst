@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -73,18 +75,20 @@ func statusLabel(status psst.Status) string {
 	}
 }
 
-// Opportunity cards have a persistent status rail; setup cards retain their focus marker.
+// Status labels occupy the top padding row so actions never change card height.
 func card(lines []string, selected bool, width int, status ...psst.Status) string {
 	bg := blockBackground
-	marker := " "
+	marker := "██"
+	markerColor := muted
 	if selected {
 		bg = selectedBackground
-		marker = "▎"
+		markerColor = accent
 	}
-	markerColor := accent
-	if len(status) > 0 && width >= 4 {
-		marker = "██"
+	if len(status) > 0 {
 		markerColor = statusColor(status[0])
+	}
+	if width < 4 {
+		marker = "▎"
 	}
 	inner := max(1, width-4)
 	if width < 4 {
@@ -92,7 +96,11 @@ func card(lines []string, selected bool, width int, status ...psst.Status) strin
 	}
 	var rows []string
 	if width >= 4 {
-		rows = append(rows, "")
+		label := ""
+		if len(status) > 0 {
+			label = ansi.Truncate(statusLabel(status[0]), inner, "")
+		}
+		rows = append(rows, label)
 	} else if selected {
 		rows = append(rows, styled(marker, accent, false))
 	}
@@ -104,10 +112,7 @@ func card(lines []string, selected bool, width int, status ...psst.Status) strin
 	}
 	style := lipgloss.NewStyle().Foreground(lipgloss.Color(primary))
 	for i, row := range rows {
-		prefix := " " + styled(marker, markerColor, false) + " "
-		if len(status) > 0 {
-			prefix = styled(marker, markerColor, false) + " "
-		}
+		prefix := styled(marker, markerColor, false) + " "
 		if width < 4 {
 			prefix = ""
 		}
@@ -115,6 +120,24 @@ func card(lines []string, selected bool, width int, status ...psst.Status) strin
 		rows[i] = paintBackground(style.Render(value+strings.Repeat(" ", max(0, width-ansi.StringWidth(value)))), bg)
 	}
 	return strings.Join(rows, "\n")
+}
+
+// compactWidth leaves room for the strip and padding, capped by the viewport.
+func compactWidth(labels []string, available int) int {
+	longest := 0
+	for _, label := range labels {
+		longest = max(longest, ansi.StringWidth(text(label)))
+	}
+	return min(available, longest+4)
+}
+
+func configDisplayPath(path string) string {
+	if home, err := os.UserHomeDir(); err == nil {
+		if relative, err := filepath.Rel(home, path); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return filepath.Join("~", relative)
+		}
+	}
+	return path
 }
 
 func (m Model) content(width int) (string, int) {
@@ -130,17 +153,19 @@ func (m Model) content(width int) (string, int) {
 		add("Refresh error: " + text(m.notice))
 	case "profile":
 		add("Select one profile")
-		if m.session.CreatedConfig() {
-			add("Example configuration created: " + text(m.session.ConfigPath()))
-		} else {
-			add("Edit profiles in " + text(m.session.ConfigPath()))
-		}
-		for i, name := range m.session.Profiles() {
+		profiles := m.session.Profiles()
+		profileWidth := compactWidth(profiles, width)
+		for i, name := range profiles {
 			if i == m.profileIndex {
 				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 1
 			}
-			add(card([]string{styled(text(name), primary, true)}, i == m.profileIndex, width))
+			add(card([]string{styled(text(name), primary, true)}, i == m.profileIndex, profileWidth))
 		}
+		configLabel := "Profiles: "
+		if m.session.CreatedConfig() {
+			configLabel = "Created profiles: "
+		}
+		add(styled(configLabel+text(configDisplayPath(m.session.ConfigPath())), muted, false))
 	case "count":
 		add("Profile: " + text(m.session.Profiles()[m.profileIndex]))
 		add(card([]string{"Requested count: " + m.input + "▏", "Enter how many opportunities you want."}, true, width))
@@ -154,7 +179,7 @@ func (m Model) content(width int) (string, int) {
 			if i == m.historyIndex {
 				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 1
 			}
-			add(card([]string{statusLabel(d.Status), styled(text(d.Role), primary, true), styled(text(d.Company), secondary, false)}, i == m.historyIndex, width, d.Status))
+			add(card([]string{styled(text(d.Role), primary, true), styled(text(d.Company), secondary, false)}, i == m.historyIndex, width, d.Status))
 		}
 	case "shortlist":
 		if len(m.shortlist.Opportunities) > 0 {
@@ -172,11 +197,7 @@ func (m Model) content(width int) (string, int) {
 				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 1
 			}
 			status := m.statuses[opp.ID]
-			var lines []string
-			if status != "" {
-				lines = append(lines, statusLabel(status))
-			}
-			lines = append(lines, styled(text(opp.Role), primary, true), styled(text(opp.Company), secondary, false))
+			lines := []string{styled(text(opp.Role), primary, true), styled(text(opp.Company), secondary, false)}
 			lines = append(lines, "Locations: "+text(strings.Join(opp.Locations, ", ")), "Season: "+text(strings.Join(opp.Seasons, ", ")), styled("Added to source: "+text(opp.SourceAddedDate), muted, false))
 			add(card(lines, i == m.selected, width, status))
 		}
