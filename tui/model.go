@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/simonteague6/psst"
@@ -28,6 +27,7 @@ type Model struct {
 	width        int
 	height       int
 	scroll       int
+	returnScroll int
 }
 
 func NewModel(s *psst.Session, open func(string) error) Model {
@@ -41,7 +41,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(1, v.Width), max(1, v.Height)
-		m.followSelection()
+		if m.help {
+			m.clampScroll()
+		} else {
+			m.followSelection()
+		}
 		return m, nil
 	case loadResult:
 		if v.err != nil {
@@ -54,7 +58,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.err != nil {
 			m.notice = "Could not open application link: " + v.err.Error()
 		} else {
-			m.notice = "Application link opened. No application status was changed."
+			m.notice = "Opened application link"
 		}
 	case tea.KeyMsg:
 		switch v.String() {
@@ -63,10 +67,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch v.String() {
 		case "?":
-			m.help = !m.help
-			m.scroll = 0
-			if !m.help {
-				m.followSelection()
+			if m.help {
+				m.help = false
+				m.scroll = m.returnScroll
+				m.clampScroll()
+			} else {
+				m.returnScroll = m.scroll
+				m.help = true
+				m.scroll = 0
 			}
 			return m, nil
 		case "pgdown", "ctrl+d":
@@ -81,7 +89,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.help {
 			if v.String() == "esc" {
 				m.help = false
-				m.followSelection()
+				m.scroll = m.returnScroll
+				m.clampScroll()
 			}
 			return m, nil
 		}
@@ -152,7 +161,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.notice = err.Error()
 					} else {
 						delete(m.statuses, id)
-						m.notice = "Undone decision for " + history[m.historyIndex].Company + ". Eligible for future selection."
+						m.notice = "Status cleared: " + history[m.historyIndex].Role + " at " + history[m.historyIndex].Company
 						if m.historyIndex >= len(history)-1 && m.historyIndex > 0 {
 							m.historyIndex--
 						}
@@ -184,7 +193,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.notice = err.Error()
 						} else {
 							delete(m.statuses, opp.ID)
-							m.notice = "Undone decision for " + opp.Company + ". Eligible for future selection."
+							m.notice = "Status cleared: " + opp.Role + " at " + opp.Company
 						}
 					} else {
 						status := psst.Applied
@@ -195,7 +204,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.notice = err.Error()
 						} else {
 							m.statuses[opp.ID] = status
-							m.notice = strings.ToUpper(string(status[:1])) + string(status[1:]) + " " + opp.Company + ". Saved locally."
+							action := "Marked as applied"
+							if status == psst.Dismissed {
+								action = "Dismissed"
+							}
+							m.notice = action + ": " + opp.Role + " at " + opp.Company
 						}
 					}
 				}

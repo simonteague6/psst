@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/simonteague6/psst"
 )
 
 const (
@@ -16,6 +19,8 @@ const (
 	secondary          = "#c1cbd0"
 	muted              = "#aab5bc"
 	accent             = "#9ccae4"
+	appliedColor       = "#94c9a0"
+	dismissedColor     = "#e39797"
 )
 
 // text removes terminal control sequences from source data before layout.
@@ -48,11 +53,41 @@ func paintBackground(row, color string) string {
 	})
 }
 
-func card(lines []string, selected bool, width int) string {
+func statusColor(status psst.Status) string {
+	switch status {
+	case psst.Applied:
+		return appliedColor
+	case psst.Dismissed:
+		return dismissedColor
+	default:
+		return muted
+	}
+}
+
+func statusLabel(status psst.Status) string {
+	switch status {
+	case psst.Applied:
+		return styled("Applied", appliedColor, true)
+	case psst.Dismissed:
+		return styled("Dismissed", dismissedColor, true)
+	default:
+		return ""
+	}
+}
+
+// Status labels occupy the top padding row so actions never change card height.
+func card(lines []string, selected bool, width int, status ...psst.Status) string {
 	bg := blockBackground
-	marker := " "
+	marker := "██"
+	markerColor := muted
 	if selected {
 		bg = selectedBackground
+		markerColor = accent
+	}
+	if len(status) > 0 {
+		markerColor = statusColor(status[0])
+	}
+	if width < 4 {
 		marker = "▎"
 	}
 	inner := max(1, width-4)
@@ -61,7 +96,11 @@ func card(lines []string, selected bool, width int) string {
 	}
 	var rows []string
 	if width >= 4 {
-		rows = append(rows, "")
+		label := ""
+		if len(status) > 0 {
+			label = ansi.Truncate(statusLabel(status[0]), inner, "")
+		}
+		rows = append(rows, label)
 	} else if selected {
 		rows = append(rows, styled(marker, accent, false))
 	}
@@ -73,7 +112,7 @@ func card(lines []string, selected bool, width int) string {
 	}
 	style := lipgloss.NewStyle().Foreground(lipgloss.Color(primary))
 	for i, row := range rows {
-		prefix := " " + styled(marker, accent, false) + " "
+		prefix := styled(marker, markerColor, false) + " "
 		if width < 4 {
 			prefix = ""
 		}
@@ -81,6 +120,24 @@ func card(lines []string, selected bool, width int) string {
 		rows[i] = paintBackground(style.Render(value+strings.Repeat(" ", max(0, width-ansi.StringWidth(value)))), bg)
 	}
 	return strings.Join(rows, "\n")
+}
+
+// compactWidth leaves room for the strip and padding, capped by the viewport.
+func compactWidth(labels []string, available int) int {
+	longest := 0
+	for _, label := range labels {
+		longest = max(longest, ansi.StringWidth(text(label)))
+	}
+	return min(available, longest+4)
+}
+
+func configDisplayPath(path string) string {
+	if home, err := os.UserHomeDir(); err == nil {
+		if relative, err := filepath.Rel(home, path); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return filepath.Join("~", relative)
+		}
+	}
+	return path
 }
 
 func (m Model) content(width int) (string, int) {
@@ -96,17 +153,19 @@ func (m Model) content(width int) (string, int) {
 		add("Refresh error: " + text(m.notice))
 	case "profile":
 		add("Select one profile")
-		if m.session.CreatedConfig() {
-			add("Example configuration created: " + text(m.session.ConfigPath()))
-		} else {
-			add("Edit profiles in " + text(m.session.ConfigPath()))
-		}
-		for i, name := range m.session.Profiles() {
+		profiles := m.session.Profiles()
+		profileWidth := compactWidth(profiles, width)
+		for i, name := range profiles {
 			if i == m.profileIndex {
 				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 1
 			}
-			add(card([]string{styled(text(name), primary, true)}, i == m.profileIndex, width))
+			add(card([]string{styled(text(name), primary, true)}, i == m.profileIndex, profileWidth))
 		}
+		configLabel := "Profiles: "
+		if m.session.CreatedConfig() {
+			configLabel = "Created profiles: "
+		}
+		add(styled(configLabel+text(configDisplayPath(m.session.ConfigPath())), muted, false))
 	case "count":
 		add("Profile: " + text(m.session.Profiles()[m.profileIndex]))
 		add(card([]string{"Requested count: " + m.input + "▏", "Enter how many opportunities you want."}, true, width))
@@ -120,7 +179,7 @@ func (m Model) content(width int) (string, int) {
 			if i == m.historyIndex {
 				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 1
 			}
-			add(card([]string{styled(text(d.Role), primary, true), styled(text(d.Company), secondary, false), "[" + string(d.Status) + "]"}, i == m.historyIndex, width))
+			add(card([]string{styled(text(d.Role), primary, true), styled(text(d.Company), secondary, false)}, i == m.historyIndex, width, d.Status))
 		}
 	case "shortlist":
 		if len(m.shortlist.Opportunities) > 0 {
@@ -137,19 +196,11 @@ func (m Model) content(width int) (string, int) {
 			if i == m.selected {
 				anchor = lipgloss.Height(strings.Join(parts, "\n\n")) + 1
 			}
+			status := m.statuses[opp.ID]
 			lines := []string{styled(text(opp.Role), primary, true), styled(text(opp.Company), secondary, false)}
-			if status := m.statuses[opp.ID]; status != "" {
-				lines = append(lines, "["+string(status)+"]")
-			}
 			lines = append(lines, "Locations: "+text(strings.Join(opp.Locations, ", ")), "Season: "+text(strings.Join(opp.Seasons, ", ")), styled("Added to source: "+text(opp.SourceAddedDate), muted, false))
-			add(card(lines, i == m.selected, width))
+			add(card(lines, i == m.selected, width, status))
 		}
-	}
-	if m.notice != "" && m.stage != "error" {
-		add(text(m.notice))
-	}
-	if m.help {
-		return "Help\n\nj/k or arrows navigate\nEnter confirm profile / count\nBackspace edit count\no open application\na applied; d dismiss; u undo\nm show more; h history\nEsc return from history\nPgUp/PgDn or Ctrl-U/Ctrl-D scroll details\n? or Esc close help; q or Ctrl-C quit\n\nOpening a link does not apply for you. Check eligibility at the application page. Remote geography is the source label, not a US eligibility claim.", 0
 	}
 	return strings.Join(parts, "\n\n"), anchor
 }
@@ -171,6 +222,9 @@ func (m Model) footer() string {
 
 // layout reserves one row each for the header and shortcut bar.
 func (m Model) layout() ([]string, int) {
+	if m.help {
+		return m.helpLines(), 0
+	}
 	content, anchor := m.content(m.contentWidth())
 	return strings.Split(ansi.Hardwrap(content, m.contentWidth(), true), "\n"), anchor
 }
@@ -184,7 +238,11 @@ func (m Model) contentWidth() int {
 
 func (m *Model) clampScroll() {
 	lines, _ := m.layout()
-	m.scroll = min(max(0, m.scroll), max(0, len(lines)-max(1, m.height-2)))
+	page := max(1, m.height-2)
+	if m.help {
+		page = m.helpPageSize()
+	}
+	m.scroll = min(max(0, m.scroll), max(0, len(lines)-page))
 }
 
 func (m *Model) followSelection() {
@@ -205,12 +263,15 @@ func (m Model) View() string {
 	if m.height < 1 || m.width < 1 {
 		return ""
 	}
+	if m.help {
+		return m.helpView()
+	}
 	lines, _ := m.layout()
 	page := max(1, m.height-2)
 	offset := min(max(0, m.scroll), max(0, len(lines)-page))
 	header := styled("psst", accent, true)
-	if m.notice != "" && m.stage != "error" && !m.help {
-		header += "  " + styled(text(m.notice), secondary, false)
+	if m.notice != "" && m.stage != "error" {
+		header += "  " + noticeText(m.notice)
 	}
 	rows := []string{header}
 	if m.height == 1 {
@@ -229,16 +290,13 @@ func (m Model) View() string {
 		if len(lines) > page {
 			footer = "PgUp/PgDn scroll   " + footer
 		}
-		if m.help {
-			footer = "? / Esc close help   PgUp/PgDn scroll   q quit"
-		}
 		if ansi.StringWidth(footer) > m.contentWidth() {
-			footer = "? help  q quit"
+			footer = "? help   q quit"
 			if m.contentWidth() < ansi.StringWidth(footer) {
 				footer = "? help"
 			}
 		}
-		rows = append(rows, styled(footer, muted, false))
+		rows = append(rows, shortcutBar(footer))
 	}
 	margin := ""
 	if m.width >= 10 {

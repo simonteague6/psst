@@ -160,6 +160,10 @@ func assertCardRectangle(t *testing.T, cells [][]colorCell, name string, textY, 
 			}
 		}
 	}
+	cardRight := 2
+	for cardRight < width && cells[textY][cardRight].bg == bg {
+		cardRight++
+	}
 	for y := start; y <= end; y++ {
 		if width >= 80 {
 			for _, x := range []int{0, 1, width - 2, width - 1} {
@@ -168,12 +172,16 @@ func assertCardRectangle(t *testing.T, cells [][]colorCell, name string, textY, 
 				}
 			}
 		}
-		for x := 2; x < width-2; x++ {
+		for x := 2; x < cardRight; x++ {
 			if cells[y][x].bg != bg {
 				t.Fatalf("%s card (%d,%d) bg %s want %s glyph %q", name, x, y, cells[y][x].bg, bg, cells[y][x].glyph)
 			}
 		}
-		if bg == "#343c41" && cells[y][3].glyph != "▎" {
+		if cells[textY][2].glyph == "█" {
+			if cells[y][2].glyph != "█" || cells[y][3].glyph != "█" {
+				t.Fatalf("%s status rail missing at row %d", name, y)
+			}
+		} else if bg == "#343c41" && cells[y][3].glyph != "▎" {
 			t.Fatalf("%s selected marker missing at row %d: %q", name, y, cells[y][3].glyph)
 		}
 	}
@@ -203,6 +211,18 @@ func TestProfileCardsPaintSelectedAndUnselectedRows(t *testing.T) {
 	}
 	assertCardRectangle(t, cells, "California in-person", selected, 80, "#343c41", 3)
 	assertCardRectangle(t, cells, "Remote", unselected, 80, "#282e33", 3)
+	for _, y := range []int{selected, unselected} {
+		for x := 2; x < 26; x++ {
+			if cells[y][x].bg == "#1c2024" {
+				t.Fatalf("profile card ends before longest name plus padding at column %d", x)
+			}
+		}
+		for x := 26; x < 80; x++ {
+			if cells[y][x].bg != "#1c2024" {
+				t.Fatalf("profile card exceeds longest name plus padding at column %d", x)
+			}
+		}
+	}
 }
 
 func TestHistoryCardsPaintSelectedAndUnselectedRectangles(t *testing.T) {
@@ -231,7 +251,7 @@ func TestHistoryCardsPaintSelectedAndUnselectedRectangles(t *testing.T) {
 				break
 			}
 		}
-		assertCardRectangle(t, cells, target.name, textY, 80, target.bg, 5)
+		assertCardRectangle(t, cells, target.name, textY, 80, target.bg, 4)
 	}
 }
 
@@ -247,7 +267,7 @@ func TestOtherScreensPaintTerminalCells(t *testing.T) {
 		for _, k := range stage.keys {
 			m, _ = m.Update(key(k))
 		}
-		for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 16, Height: 6}} {
+		for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 20, Height: 7}, {Width: 16, Height: 6}, {Width: 3, Height: 3}, {Width: 1, Height: 1}} {
 			m, _ = m.Update(size)
 			cells := effectiveCells(m.View())
 			for y, row := range cells {

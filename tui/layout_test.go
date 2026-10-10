@@ -59,16 +59,16 @@ func TestHistoryHidesSourceIDsAndHelpPreservesSelection(t *testing.T) {
 	m, _ = m.Update(key("a"))
 	m, _ = m.Update(key("h"))
 	view := ansi.Strip(m.View())
-	if strings.Contains(view, "source ID:") || strings.Contains(view, "one") || !strings.Contains(view, "[applied]") {
+	if strings.Contains(view, "source ID:") || strings.Contains(view, "one") || !strings.Contains(view, "Applied") || strings.Index(view, "Applied") > strings.Index(view, "Intern") {
 		t.Fatal(view)
 	}
 	m, _ = m.Update(key("?"))
-	if !strings.Contains(m.View(), "Help") {
+	if !strings.Contains(m.View(), "Keybindings") {
 		t.Fatal(m.View())
 	}
 	m, _ = m.Update(key("u")) // help must not mutate the underlying history
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if !strings.Contains(m.View(), "[applied]") {
+	if !strings.Contains(m.View(), "Applied") {
 		t.Fatal(m.View())
 	}
 }
@@ -103,12 +103,66 @@ func TestLongOpportunityDetailsRemainAccessible(t *testing.T) {
 	}
 }
 
+func TestUndoWithoutStatusIdentifiesOpportunity(t *testing.T) {
+	m := discovery(t)
+	m, _ = m.Update(key("u"))
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "No applied or dismissed status for Intern at First") || strings.Contains(view, `"one"`) {
+		t.Fatal(view)
+	}
+}
+
+func TestDecisionStatusesDoNotMoveOpportunityDetails(t *testing.T) {
+	m := discovery(t)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	positions := func(view string) map[string]int {
+		result := make(map[string]int)
+		for y, line := range strings.Split(ansi.Strip(view), "\n") {
+			for _, label := range []string{"Intern", "Engineer", "Locations:", "Season:", "Added to source:"} {
+				if strings.Contains(line, label) && !strings.Contains(line, "psst") {
+					result[line] = y
+				}
+			}
+		}
+		return result
+	}
+	for _, width := range []int{80, 40, 28} {
+		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 60})
+		before := positions(m.View())
+		if len(before) == 0 {
+			t.Fatal("no opportunity details visible")
+		}
+		for _, action := range []string{"a", "d", "u"} {
+			m, _ = m.Update(key(action))
+			after := positions(m.View())
+			for line, y := range before {
+				if got, ok := after[line]; !ok || got != y {
+					t.Fatalf("width %d: %s moved %q from row %d to %d", width, action, line, y, got)
+				}
+			}
+		}
+	}
+}
+
 func TestDecisionNoticeVisibleInShortTerminal(t *testing.T) {
 	m := discovery(t)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
 	m, _ = m.Update(key("a"))
-	if !strings.Contains(ansi.Strip(m.View()), "Applied First") {
-		t.Fatal("decision feedback offscreen: " + m.View())
+	view := ansi.Strip(m.View())
+	if strings.Count(view, "Marked as applied: Intern at First") != 1 || strings.Contains(view, "Saved locally") {
+		t.Fatal("decision feedback missing or duplicated: " + view)
+	}
+	if strings.Index(view, "Applied") > strings.LastIndex(view, "Intern") {
+		t.Fatal("status label must precede the role: " + view)
+	}
+	m, _ = m.Update(key("d"))
+	if strings.Count(ansi.Strip(m.View()), "Dismissed: Intern at First") != 1 {
+		t.Fatal(m.View())
+	}
+	m, _ = m.Update(key("u"))
+	view = ansi.Strip(m.View())
+	if strings.Count(view, "Status cleared: Intern at First") != 1 || strings.Contains(view, "Applied") || strings.Contains(view, "Dismissed") {
+		t.Fatal(view)
 	}
 }
 
@@ -162,7 +216,7 @@ func TestNarrowFooterRetainsHelpHint(t *testing.T) {
 	}
 	m, _ = m.Update(key("?"))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
-	if !strings.Contains(m.View(), "Enter confirm") || !strings.Contains(m.View(), "Backspace") || !strings.Contains(m.View(), "Esc return") {
+	if !strings.Contains(ansi.Strip(m.View()), "Move selection") || !strings.Contains(ansi.Strip(m.View()), "Toggle history") || strings.Contains(m.View(), "Backspace") {
 		t.Fatal(m.View())
 	}
 }

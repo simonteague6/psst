@@ -63,7 +63,12 @@ func (s *Session) Undo(id string) error {
 		return errors.New("load opportunities before undo")
 	}
 	if _, ok := s.decisions[id]; !ok {
-		return fmt.Errorf("no applied or dismissed decision for %q", id)
+		for _, opportunity := range s.opportunities {
+			if opportunity.ID == id {
+				return fmt.Errorf("No applied or dismissed status for %s at %s", opportunity.Role, opportunity.Company)
+			}
+		}
+		return errors.New("no applied or dismissed status to clear")
 	}
 	next := make(map[string]Decision, len(s.decisions))
 	for k, v := range s.decisions {
