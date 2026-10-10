@@ -195,14 +195,11 @@ func TestTerminalFailedDecisionSaveDoesNotClaimApplied(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CONFIG_HOME", configHome)
-	blocked := filepath.Join(t.TempDir(), "occupied")
-	if err := os.WriteFile(blocked, []byte("file"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	blocked := t.TempDir()
 	s := psst.NewSession(source(func(context.Context) ([]byte, error) { return []byte(data), nil }))
 	m := tea.Model(tui.NewModel(s, func(string) error { return nil }))
 	m, _ = advance(m, m.Init()())
-	s.SetDecisionsPath(filepath.Join(blocked, "decisions.json"))
+	s.SetDecisionsPath(blocked)
 	m, _ = advance(m, key("j"))
 	m, _ = advance(m, key("j"))
 	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
