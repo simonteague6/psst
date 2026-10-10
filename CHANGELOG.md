@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/simonteague6/psst/compare/v0.2.0...v0.3.0) (2026-10-10)
+
+
+### Features
+
+* **tui:** polish opportunity statuses and terminal layout ([#18](https://github.com/simonteague6/psst/issues/18)) ([f51ab47](https://github.com/simonteague6/psst/commit/f51ab47026c34ff1a6a31d73cf9500b83290e89a))
+
 ## [0.2.0](https://github.com/simonteague6/psst/compare/v0.1.0...v0.2.0) (2026-10-07)
 
 
