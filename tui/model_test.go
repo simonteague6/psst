@@ -190,7 +190,11 @@ func TestTerminalShowMoreAppendsWithoutReplacingCurrentBatch(t *testing.T) {
 }
 
 func TestTerminalFailedDecisionSaveDoesNotClaimApplied(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	configHome := filepath.Join(t.TempDir(), "config")
+	if err := os.MkdirAll(configHome, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", configHome)
 	blocked := filepath.Join(t.TempDir(), "occupied")
 	if err := os.WriteFile(blocked, []byte("file"), 0600); err != nil {
 		t.Fatal(err)
