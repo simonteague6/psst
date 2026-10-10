@@ -133,6 +133,40 @@ include_locations = ["San Jose, California"]
 	}
 }
 
+func TestProfileWithoutSeasonsIncludesAllSeasons(t *testing.T) {
+	for _, seasons := range []string{"", "seasons = []\n"} {
+		t.Run(seasons, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("XDG_CONFIG_HOME", root)
+			path := filepath.Join(root, "psst", "profiles.toml")
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			config := "[[profiles]]\nname = \"Texas\"\n" + seasons + "include_locations = [\"Texas\"]\n"
+			if err := os.WriteFile(path, []byte(config), 0600); err != nil {
+				t.Fatal(err)
+			}
+			feed := strings.Replace(profileFeed, `"id":"other","company_name":"Other","title":"Intern","category":"Software","active":true,"is_visible":true,"terms":["Summer 2027"]`, `"id":"other","company_name":"Other","title":"Intern","category":"Software","active":true,"is_visible":true,"terms":["N/A"]`, 1)
+			feed = strings.Replace(feed, `"id":"remote","company_name":"Remote","title":"Intern","category":"Software","active":true,"is_visible":true,"terms":["Summer 2027"]`, `"id":"remote","company_name":"Remote","title":"Intern","category":"Software","active":true,"is_visible":true,"terms":["Winter 2028"]`, 1)
+			s := psst.NewSession(sourceFunc(func(context.Context) ([]byte, error) { return []byte(feed), nil }))
+			if err := s.Load(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.Shortlist(20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for _, o := range got.Opportunities {
+				ids = append(ids, o.ID)
+			}
+			if strings.Join(ids, ",") != "other,remote" {
+				t.Fatalf("all-season Texas profile got %v", ids)
+			}
+		})
+	}
+}
+
 func TestInvalidProfilePreservesFile(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", root)

@@ -36,7 +36,7 @@ If you download all four binaries, run `shasum -a 256 -c SHA256SUMS` directly (o
 ## Get your leads
 
 1. Launch Psst to create `~/.config/psst/profiles.toml` (or `$XDG_CONFIG_HOME/psst/profiles.toml`). The profile screen shows the actual path.
-2. Edit the file to set your seasons, locations, and opportunity age limit. Restart to apply changes. Examples use `Summer 2027`; season names must match the source.
+2. Edit the file to set your seasons, locations, and opportunity age limit. Restart to apply changes. Omit `seasons` or set `seasons = []` to include any season, including year-round listings. When specified, season names must match the source, such as `Summer 2027`.
 3. Select a profile and enter how many opportunities you want. Profile choices use compact, equal-width blocks; the configuration path appears below them.
 
 Psst uses a fullscreen charcoal interface. Each opportunity appears in its own background block, with the role, company, location, season, and source-added date. The selected block has a lighter background. Each opportunity has a full-height left strip: gray by default, green when marked applied, and red when dismissed. Applied and dismissed labels occupy the top padding row, including in history, so changing status does not move the card's contents. Application URLs stay hidden; press `o` to open the selected opportunity.

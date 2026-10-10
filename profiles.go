@@ -108,9 +108,6 @@ func loadProfiles() (string, []Profile, bool, error) {
 			return path, nil, created, fmt.Errorf("profile names must be nonempty and unique: %q", p.Name)
 		}
 		seen[p.Name] = true
-		if len(p.Seasons) == 0 {
-			return path, nil, created, fmt.Errorf("profile %q: set at least one source season", p.Name)
-		}
 		for _, term := range p.Seasons {
 			if strings.TrimSpace(term) == "" {
 				return path, nil, created, fmt.Errorf("profile %q: empty season", p.Name)
@@ -196,7 +193,7 @@ func locationMatch(rule string, tokens []string) bool {
 	return true
 }
 func matchesProfile(p Profile, o Opportunity, now time.Time) bool {
-	season := false
+	season := len(p.Seasons) == 0
 	for _, term := range p.Seasons {
 		if contains(o.Seasons, term) {
 			season = true
