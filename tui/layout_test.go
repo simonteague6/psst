@@ -103,6 +103,15 @@ func TestLongOpportunityDetailsRemainAccessible(t *testing.T) {
 	}
 }
 
+func TestUndoWithoutStatusIdentifiesOpportunity(t *testing.T) {
+	m := discovery(t)
+	m, _ = m.Update(key("u"))
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "No applied or dismissed status for Intern at First") || strings.Contains(view, `"one"`) {
+		t.Fatal(view)
+	}
+}
+
 func TestDecisionStatusesDoNotMoveOpportunityDetails(t *testing.T) {
 	m := discovery(t)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
