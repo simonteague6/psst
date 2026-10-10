@@ -207,8 +207,11 @@ func TestTerminalFailedDecisionSaveDoesNotClaimApplied(t *testing.T) {
 	m, _ = advance(m, tea.KeyMsg{Type: tea.KeyEnter})
 	m, _ = advance(m, key("o")) // browser result intentionally not processed: no status effect
 	m, _ = advance(m, key("a"))
-	if !strings.Contains(m.View(), "decision not saved") || strings.Contains(m.View(), "Applied") {
+	if !strings.Contains(m.View(), "decision not saved") {
 		t.Fatal(m.View())
+	}
+	if history := s.History(); len(history) != 0 {
+		t.Fatalf("failed save changed decision history: %+v", history)
 	}
 	m, _ = advance(m, key("h"))
 	if !strings.Contains(m.View(), "No applied or dismissed") {
