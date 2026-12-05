@@ -1,9 +1,0 @@
-# Pull request commit policy
-
-Name pull requests using a Conventional Commit subject: `type(scope)!: description`. The scope and `!` are optional. Supported types are `fix`, `feat`, `chore`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, and `revert`. Examples: `fix: handle empty input`, `feat(cli)!: change flags`, and `chore(main): release 0.1.0`. Write a nonempty, single-line description after the colon and space.
-
-The PR title check runs when a PR is opened, reopened, synchronized, marked ready for review, or its title is edited. It validates metadata from forks without executing PR code. Require the **PR title / title** check in branch protection for the protected branch so a failing title blocks merges. The check applies to PRs, not direct pushes: branch protection must also prevent bypass/direct pushes if every main-branch commit must follow this policy.
-
-In repository Settings → General → Pull Requests, enable **Allow squash merging**, disable merge commits and rebase merging, choose **Default commit message: Pull request title and description** (`squash_merge_commit_title=PR_TITLE`, `squash_merge_commit_message=PR_BODY`). These are repository settings, not enforced by this workflow. Before merging, verify the generated squash commit subject matches the checked PR title and its body contains any required footer. Title validation alone does not constrain commit messages produced by other merge methods or direct pushes.
-
-For a breaking change, append `!` to the title and put a `BREAKING CHANGE: explanation` footer at the end of the PR description, with a blank line separating it from the preceding text. Review the proposed squash commit message to confirm the footer survives in the commit body. Keep the footer in the PR description through merge, including when updating the title. The release automation reads the resulting squash commit, not the individual commits in the PR.
