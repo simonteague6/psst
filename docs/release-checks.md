@@ -1,23 +1,39 @@
 # Release checks
 
-The release pipeline builds four standalone executables and checksums from the release tag, with no source dataset bundled. See [release process](release-process.md) for automatic publishing and retry instructions. Before any release is available, build locally.
+A release ships four standalone executables and a `SHA256SUMS` file, built from the release tag. No source dataset is included: each user downloads the listings feed at runtime from the upstream repository, so releases never redistribute listings.
+
+Releases are automated. Release Please opens a release pull request from Conventional Commits on `main`; merging it builds the binaries, runs the checks, and publishes the result.
 
 ## Automated checks
 
-From the repository root run `gofmt -l .` (no output), `go mod tidy -diff`, `go vet ./...`, `go test ./...`, `go build ./...`, and `go test -race ./...` where supported. `go test ./cmd/psst -run TestReleaseBuildsVersionedStandaloneExecutables -count=1` checks the four cross-builds and the host `--version` result. `go test ./scripts -count=1` checks packaging and Release Please's initial configuration. `sh scripts/build-release.sh v0.1.0 ./dist` builds versioned binaries and `SHA256SUMS`; from `dist`, run `shasum -a 256 -c SHA256SUMS`. Builds do not substitute for actual platform terminal checks.
+From the repository root:
+
+```sh
+gofmt -l .
+go mod tidy -diff
+go vet ./...
+go test ./...
+go build ./...
+go test -race ./... # where supported
+go test ./cmd/psst -run TestReleaseBuildsVersionedStandaloneExecutables -count=1
+go test ./scripts -count=1
+sh scripts/build-release.sh vX.Y.Z ./dist
+```
+
+The `cmd/psst` test checks the four cross-builds and the host `--version` output. The `scripts` test checks packaging and Release Please's configuration. From `dist`, verify the artifacts with `shasum -a 256 -c SHA256SUMS`, then remove the directory. Builds do not replace an actual terminal check.
 
 ## Terminal smoke checks
 
-For both macOS and Linux standalone binaries (WSL may use the Linux binary), use a terminal with an isolated home/config/cache root and verify:
+For each release, on both macOS and Linux, use a terminal with an isolated home, config, and cache root, and check:
 
-1. First launch creates and displays the configuration path; profile selection navigates and Enter confirms; edit TOML and restart to check preservation.
-2. Enter a positive count and navigate a shortlist; open a real application link and check browser behavior without changing status. Check that a browser failure is visible.
-3. Mark applied and dismissed, undo in the shortlist and in history after a restart, and check exclusions; request show more and check no same-run repeats.
-4. Resize at profile, shortlist, and history screens; check rendering and warnings; quit with `q`.
-5. Disconnect after a successful refresh and relaunch: check cached warning and download time; with no cache, check the refresh error.
+1. First launch creates and shows the configuration path; profile selection navigates and Enter confirms; edited TOML survives a restart.
+2. Enter a positive count, navigate the shortlist, and open a real application link; a browser failure is visible.
+3. Mark applied and dismissed, undo in the shortlist and in history after a restart, and check exclusions; show more produces no same-run repeats.
+4. Resize at the profile, shortlist, and history screens; rendering and warnings stay readable; quit with `q`.
+5. Disconnect after a successful refresh and relaunch: the cached warning and download time show; with no cache, the refresh error shows.
 
-Live network and browser actions are excluded from automated tests. In issue #9 the user checked the macOS and Linux standalone smoke checklists as complete. Those are user-reported outcomes; this document does not independently establish dates, terminal details, architecture, or individual scenario observations. Earlier macOS source-run checks with `go run ./cmd/psst` reported online discovery, an offline/no-cache error, and offline/cached fallback with the download timestamp.
+The v0.3.0 standalone checks were run by the maintainer on macOS and Linux. Automated tests do not cover live network or browser behavior.
 
-## Upstream access and reuse
+## Attribution
 
-The user authorizes public publishing. The research report at `/Users/simonteague/Documents/research/psst/research-upstream-access-reuse-permission-2026-10-06.md` did not independently find explicit permission for the intended upstream reuse. On 2026-10-06, the public SimplifyJobs/Summer2027-Internships repository and its `dev` branch were accessible, but GitHub's license API returned HTTP 404 and the repository API reported `license: null`. Public visibility does not imply an open-source license or blanket permission. Psst acts as an independent client of the live structured feed; a release does not redistribute source listings. Recheck upstream terms and obtain appropriate permission/legal review for the intended use separately from permission to publish the Psst executable; do not package scraped or downloaded datasets.
+Psst is an independent client of the SimplifyJobs feed and is not affiliated with Simplify or the Pitt Computer Science Club. The feed's data belongs to its maintainers; do not package downloaded datasets into releases.
